@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GMOC Data Pipeline (NASA ECCO2 &amp; ECCO V4r4) — FOSS Earth</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #ffffff;
+      --fg: #182026;
+      --muted: #5c6b7a;
+      --border: #d8e1e8;
+      --surface: #f5f8fa;
+      --accent: #0b66c3;
+      --callout-bg: #eef6ff;
+      --callout-border: #0b66c3;
+      --code-bg: #eef1f4;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0f1419;
+        --fg: #e6edf3;
+        --muted: #8b949e;
+        --border: #30363d;
+        --surface: #161b22;
+        --accent: #58a6ff;
+        --callout-bg: #13233a;
+        --callout-border: #58a6ff;
+        --code-bg: #21262d;
+      }
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--fg);
+      line-height: 1.65;
+      max-width: 56rem;
+      margin: 0 auto;
+      padding: 2rem 1.25rem 4rem;
+    }
+    h1, h2, h3 { line-height: 1.25; margin-top: 2rem; }
+    h1 { margin-top: 0; font-size: 2rem; border-bottom: 1px solid var(--border); padding-bottom: 0.6rem; }
+    h2 { font-size: 1.35rem; border-bottom: 1px solid var(--border); padding-bottom: 0.3rem; }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.9em;
+      background: var(--code-bg);
+      padding: 0.12em 0.35em;
+      border-radius: 4px;
+    }
+    pre {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.9rem 1.1rem;
+      overflow-x: auto;
+    }
+    pre code { background: none; padding: 0; }
+    .meta { color: var(--muted); font-size: 0.92rem; margin-bottom: 1.5rem; }
+    .callout {
+      background: var(--callout-bg);
+      border-left: 4px solid var(--callout-border);
+      padding: 0.9rem 1.1rem;
+      border-radius: 0 6px 6px 0;
+      margin: 1.25rem 0;
+    }
+    .callout strong { display: block; margin-bottom: 0.25rem; }
+    table { width: 100%; border-collapse: collapse; margin: 1.25rem 0; font-size: 0.93rem; }
+    th, td { border: 1px solid var(--border); padding: 0.55rem 0.7rem; text-align: left; vertical-align: top; }
+    th { background: var(--surface); }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>NASA ECCO2 &amp; ECCO V4r4 Data Pipeline</h1>
+    <p class="meta">Current documentation · Owner: <a href="https://github.com/foss-earth/GMOC">foss-earth/GMOC</a> · Updated 2026-12-31</p>
+  </header>
+
+  <p>
+    This guide documents how to generate static GitHub Pages-compatible <code>.gmocpack</code> v1 archives either from the deterministic offline synthetic ocean fixture or from public NASA <strong>ECCO2 Cube92</strong> and <strong>ECCO V4r4</strong> ocean state estimates.
+  </p>
+
+  <h2>1. Curated 8 GMOC Depth Slabs</h2>
+  <table>
+    <thead><tr><th>Depth</th><th>Oceanographic Layer</th><th><code>vMax</code> (m/s)</th><th>Temp (°C)</th><th>Salinity (PSU)</th></tr></thead>
+    <tbody>
+      <tr><td><code>5 m</code></td><td>Surface gyres &amp; western boundary jets (Gulf Stream, Kuroshio, Agulhas)</td><td>2.50</td><td>-2.0 .. 32.0</td><td>30.0 .. 38.0</td></tr>
+      <tr><td><code>100 m</code></td><td>Upper mixed layer</td><td>2.00</td><td>-2.0 .. 29.0</td><td>31.0 .. 37.8</td></tr>
+      <tr><td><code>300 m</code></td><td>Thermocline &amp; Antarctic Circumpolar Current</td><td>1.40</td><td>-1.5 .. 23.0</td><td>32.5 .. 37.0</td></tr>
+      <tr><td><code>600 m</code></td><td><em>Perpetual Ocean 2</em> shallow/deep boundary</td><td>0.95</td><td>-1.0 .. 17.0</td><td>33.4 .. 36.4</td></tr>
+      <tr><td><code>1000 m</code></td><td>Intermediate water / upper overturning transition</td><td>0.65</td><td>-0.5 .. 12.0</td><td>33.8 .. 35.8</td></tr>
+      <tr><td><code>1500 m</code></td><td>Upper North Atlantic Deep Water (NADW — southward AMOC limb)</td><td>0.42</td><td>-0.5 .. 8.5</td><td>34.2 .. 35.5</td></tr>
+      <tr><td><code>2500 m</code></td><td>Deep North Atlantic Deep Water (DWBC)</td><td>0.35</td><td>-0.5 .. 5.0</td><td>34.4 .. 35.2</td></tr>
+      <tr><td><code>4000 m</code></td><td>Abyssal Antarctic Bottom Water (AABW; &gt;60% bathymetry-pruned)</td><td>0.25</td><td>-1.0 .. 3.0</td><td>34.5 .. 35.0</td></tr>
+    </tbody>
+  </table>
+
+  <h2>2. Offline Dev Fixture (No Credentials Required)</h2>
+  <p>
+    <a href="https://github.com/foss-earth/GMOC/blob/main/pipeline/generate_fixture_pack.mjs"><code>pipeline/generate_fixture_pack.mjs</code></a> builds valid multi-LOD <code>.gmocpack</code> archives from the deterministic analytical ocean model in <a href="https://github.com/foss-earth/GMOC/blob/main/src/fixtures/syntheticOcean.ts"><code>src/fixtures/syntheticOcean.ts</code></a>:
+  </p>
+  <pre><code>cd ~/gh/foss-earth/GMOC
+npm run build
+node pipeline/generate_fixture_pack.mjs --out public/data --max-zoom 3 --timesteps 4</code></pre>
+
+  <h2>3. Real NASA ECCO2 / ECCO V4r4 Ingestion</h2>
+  <p>Install the offline Python dependencies in a virtual environment:</p>
+  <pre><code>cd ~/gh/foss-earth/GMOC
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r pipeline/requirements.txt</code></pre>
+
+  <h3>Option A: NASA ECCO V4r4 (0.5°, Monthly Climatology via PO.DAAC <code>earthaccess</code>)</h3>
+  <p>
+    Requires a free NASA Earthdata login (stored in <code>~/.netrc</code> by <code>earthaccess.login()</code>). Never commit credentials to Git.
+  </p>
+  <pre><code>python3 pipeline/build_ecco_gmoc.py \
+  --source eccov4r4 \
+  --year 2017 \
+  --max-zoom 3 \
+  --timesteps 12 \
+  --out public/data</code></pre>
+
+  <h3>Option B: NASA ECCO2 Cube92 (0.25° Mesoscale Eddies from Local NetCDF/Zarr)</h3>
+  <p>
+    Download ECCO2 Cube92 <code>UVEL</code>/<code>VVEL</code>/<code>THETA</code>/<code>SALT</code> lat-lon NetCDF slices from the NAS ECCO2 portal or APDRC into a local directory, then run:
+  </p>
+  <pre><code>python3 pipeline/build_ecco_gmoc.py \
+  --source ecco2 \
+  --input /path/to/ecco2_netcdf \
+  --max-zoom 3 \
+  --timesteps 12 \
+  --out public/data</code></pre>
+
+  <div class="callout">
+    <strong>Swapping datasets in <code>foss-earth/app</code></strong>
+    After regenerating <code>~/gh/foss-earth/GMOC/public/data/</code>, restart <code>npm run dev</code> in <code>~/gh/foss-earth/app</code> (or point <code>?set.gmoc.dataUrl=https://.../manifest.json</code> at any CORS-enabled static host that supports HTTP <code>Range</code> requests, such as GitHub Pages).
+  </div>
+
+  <h2>4. Static Hosting Footprint Budget</h2>
+  <ul>
+    <li>9 files total (<code>manifest.json</code> + 8 depth <code>.gmocpack</code> files), well under GitHub's 100 MB per-file limit and ≤ 65 MB total for 8 depths × 12 monthly timesteps × LOD 0–3.</li>
+    <li>Serve with <code>Accept-Ranges: bytes</code> and immutable caching on content-hashed filenames for production deployments.</li>
+  </ul>
+
+  <p>See <a href="architecture.html">Architecture &amp; <code>.gmocpack</code> v1 Specification</a> for binary format details.</p>
+</body>
+</html>

@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GMOC Architecture &amp; .gmocpack v1 Format — FOSS Earth</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #ffffff;
+      --fg: #182026;
+      --muted: #5c6b7a;
+      --border: #d8e1e8;
+      --surface: #f5f8fa;
+      --accent: #0b66c3;
+      --callout-bg: #eef6ff;
+      --callout-border: #0b66c3;
+      --code-bg: #eef1f4;
+      --box-fill: #f5f8fa;
+      --box-accent: #e5f1ff;
+      --stroke: #8a9ba8;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0f1419;
+        --fg: #e6edf3;
+        --muted: #8b949e;
+        --border: #30363d;
+        --surface: #161b22;
+        --accent: #58a6ff;
+        --callout-bg: #13233a;
+        --callout-border: #58a6ff;
+        --code-bg: #21262d;
+        --box-fill: #161b22;
+        --box-accent: #13233a;
+        --stroke: #6e7681;
+      }
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--fg);
+      line-height: 1.65;
+      max-width: 56rem;
+      margin: 0 auto;
+      padding: 2rem 1.25rem 4rem;
+    }
+    h1, h2, h3 { line-height: 1.25; margin-top: 2rem; }
+    h1 { margin-top: 0; font-size: 2rem; border-bottom: 1px solid var(--border); padding-bottom: 0.6rem; }
+    h2 { font-size: 1.35rem; border-bottom: 1px solid var(--border); padding-bottom: 0.3rem; }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.9em;
+      background: var(--code-bg);
+      padding: 0.12em 0.35em;
+      border-radius: 4px;
+    }
+    pre {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.9rem 1.1rem;
+      overflow-x: auto;
+    }
+    pre code { background: none; padding: 0; }
+    .meta { color: var(--muted); font-size: 0.92rem; margin-bottom: 1.5rem; }
+    .callout {
+      background: var(--callout-bg);
+      border-left: 4px solid var(--callout-border);
+      padding: 0.9rem 1.1rem;
+      border-radius: 0 6px 6px 0;
+      margin: 1.25rem 0;
+    }
+    .callout strong { display: block; margin-bottom: 0.25rem; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; margin: 1.25rem 0; font-size: 0.93rem; }
+    th, td { border: 1px solid var(--border); padding: 0.55rem 0.7rem; text-align: left; vertical-align: top; }
+    th { background: var(--surface); }
+    .diagram { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 1rem; overflow-x: auto; margin: 1.25rem 0; }
+    .diagram svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .diagram text { fill: var(--fg); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    .diagram .title { font-size: 12.5px; font-weight: 600; }
+    .diagram .sub { fill: var(--muted); font-size: 11px; }
+    .diagram .box { fill: var(--box-fill); stroke: var(--stroke); stroke-width: 1.2; rx: 6; }
+    .diagram .accent { fill: var(--box-accent); stroke: var(--accent); stroke-width: 1.4; rx: 6; }
+    .diagram .edge { stroke: var(--stroke); stroke-width: 1.4; fill: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1><code>@foss-earth/gmoc</code> Architecture &amp; <code>.gmocpack</code> v1 Specification</h1>
+    <p class="meta">Current documentation · Owner: <a href="https://github.com/foss-earth/GMOC">foss-earth/GMOC</a> · Updated 2026-12-31</p>
+  </header>
+
+  <div class="callout">
+    <strong>Design Objective</strong>
+    Visualize 3D multi-depth Global Meridional Overturning Circulation (GMOC / AMOC) and mesoscale eddies on FOSS Earth at 60–120 FPS with <strong>0 KB startup overhead</strong>, strict HTTP <code>206 Partial Content</code> view-frustum streaming, fixed-memory GPU atlases (≤ 32 MB VRAM desktop / ≤ 12 MB mobile), and 0 draws/sec when paused.
+  </div>
+
+  <h2>1. End-to-End Streaming &amp; Rendering Pipeline</h2>
+  <div class="diagram">
+    <svg viewBox="0 0 820 280" width="820" height="280" role="img" aria-label="GMOC streaming and rendering dataflow diagram">
+      <defs>
+        <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="currentColor" style="color: var(--stroke);"></path>
+        </marker>
+      </defs>
+      <rect class="box" x="16" y="20" width="180" height="72"></rect>
+      <text class="title" x="28" y="42">Static .gmocpack v1</text>
+      <text class="sub" x="28" y="60">8 depth archives + manifest</text>
+      <text class="sub" x="28" y="76">Morton payload · 206 Range</text>
+
+      <rect class="accent" x="228" y="20" width="196" height="72"></rect>
+      <text class="title" x="240" y="42">decode.worker.ts</text>
+      <text class="sub" x="240" y="60">Range coalescing (&lt;4 KB -&gt; 128 KB)</text>
+      <text class="sub" x="240" y="76">DecompressionStream + Paeth</text>
+
+      <rect class="box" x="456" y="20" width="168" height="72"></rect>
+      <text class="title" x="468" y="42">TileAtlasAllocator</text>
+      <text class="sub" x="468" y="60">LRU slots (pinned z=0)</text>
+      <text class="sub" x="468" y="76">32×16 (2 KB) Page Table</text>
+
+      <rect class="accent" x="656" y="20" width="148" height="72"></rect>
+      <text class="title" x="668" y="42">GPU Tile Atlas</text>
+      <text class="sub" x="668" y="60">1024² RGBA8 (4 MB)</text>
+      <text class="sub" x="668" y="76">Apron bilinear 1 tap</text>
+
+      <rect class="box" x="228" y="156" width="248" height="86"></rect>
+      <text class="title" x="240" y="178">Frustum Planner (frustumPlanner.ts)</text>
+      <text class="sub" x="240" y="196">WGS84 horizon + frustum cone culling</text>
+      <text class="sub" x="240" y="212">CSS-px LOD · Center-first · Fast-turn hold</text>
+      <text class="sub" x="240" y="228">Visible cone for importance spawning</text>
+
+      <rect class="accent" x="518" y="156" width="286" height="86"></rect>
+      <text class="title" x="530" y="178">Multi-Backend 3D ECEF Ribbon Renderer</text>
+      <text class="sub" x="530" y="196">WebGPU: Compute + StorageBuffer (65k × 16)</text>
+      <text class="sub" x="530" y="212">WebGL2: 1-Row RTT + texelFetch (32k × 12)</text>
+      <text class="sub" x="530" y="228">WebGL1: CPU RK2 fallback (3k × 8) · 1 draw</text>
+
+      <line class="edge" x1="196" y1="56" x2="226" y2="56" marker-end="url(#arr)"></line>
+      <line class="edge" x1="424" y1="56" x2="454" y2="56" marker-end="url(#arr)"></line>
+      <line class="edge" x1="624" y1="56" x2="654" y2="56" marker-end="url(#arr)"></line>
+      <line class="edge" x1="352" y1="156" x2="352" y2="94" marker-end="url(#arr)"></line>
+      <line class="edge" x1="476" y1="199" x2="516" y2="199" marker-end="url(#arr)"></line>
+      <line class="edge" x1="730" y1="92" x2="730" y2="154" marker-end="url(#arr)"></line>
+    </svg>
+  </div>
+
+  <h2>2. Spatial Quadtree &amp; Zero-Seam Apron Geometry</h2>
+  <p>
+    Velocity, temperature, and salinity fields are tiled on an equirectangular (Plate Carrée) pyramid
+    with <code>2^(z+1) × 2^z</code> tiles per zoom level <code>z ∈ [0..4]</code>.
+    Each tile stores <code>64 × 64</code> RGBA8 texels consisting of <code>62 × 62</code> unique interior cells
+    plus a <strong>1-texel overlap apron on all 4 sides</strong> (horizontally wrapped across <code>±180°</code>, vertically clamped at the poles).
+  </p>
+  <pre><code>slotUV = (1.0 + vec2(fx, fy) * 62.0) / 64.0</code></pre>
+  <p>
+    Because hardware bilinear texel centers sit at <code>i + 0.5</code>, sampling <code>fx = 0</code> blends 50/50 between apron texel <code>0</code> and interior texel <code>1</code>, matching <code>fx = 1</code> on the west neighbor identically in a single texture tap with zero tile seams.
+  </p>
+
+  <h2>3. Non-Linear Signed-Square-Root Quantization</h2>
+  <p>
+    To preserve slow deep overturning currents (<code>0.02–0.15 m/s</code> NADW/AABW) alongside fast western boundary jets (<code>2.0–2.5 m/s</code> Gulf Stream), velocity components use per-depth <code>vMax[d]</code> signed-square-root encoding in <code>RGBA8Unorm</code>:
+  </p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Channel</th><th>Physical Quantity</th><th>Encoding</th></tr></thead>
+      <tbody>
+        <tr><td><code>R</code></td><td>Eastward velocity <code>u</code></td><td><code>clamp(round(sign(n)·√|n|·127 + 128), 1, 255)</code>, where <code>128 === 0.0</code></td></tr>
+        <tr><td><code>G</code></td><td>Northward velocity <code>v</code></td><td><code>clamp(round(sign(n)·√|n|·127 + 128), 1, 255)</code>, where <code>128 === 0.0</code></td></tr>
+        <tr><td><code>B</code></td><td>Potential temperature <code>T</code></td><td>Linear <code>[tMin[d], tMax[d]] → [0..255]</code></td></tr>
+        <tr><td><code>A</code></td><td>Salinity <code>S</code> &amp; Wet Mask</td><td>Wet: linear <code>[sMin[d], sMax[d]] → [1..255]</code>; <strong><code>0</code> strictly reserved for land / below seafloor</strong></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>4. Binary <code>.gmocpack</code> v1 Archive Layout</h2>
+  <p>
+    Implemented in <a href="https://github.com/foss-earth/GMOC/blob/main/src/format/packReader.ts"><code>src/format/packReader.ts</code></a> and <a href="https://github.com/foss-earth/GMOC/blob/main/pipeline/build_ecco_gmoc.py"><code>pipeline/build_ecco_gmoc.py</code></a> (little-endian):
+  </p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Section</th><th>Byte Layout</th><th>Purpose</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><strong>Fixed Header</strong> (64 B)</td>
+          <td><code>"GMOCPK01"</code> (8 B), <code>version u16</code>, <code>flags u16</code>, <code>tileSize u16</code>, <code>apron u16</code>, <code>maxZoom u8</code>, <code>pad u8</code>, <code>timestepCount u16</code>, <code>depthMeters, vMax, tMin, tMax, sMin, sMax (6×f32)</code>, <code>dirOffset u64</code>, <code>dirLength u32</code>, <code>entryCount u32</code>, <code>reserved (4 B)</code></td>
+          <td>Self-describing depth slab metadata and directory locator.</td>
+        </tr>
+        <tr>
+          <td><strong>Directory Table</strong> (<code>16 B × N</code>)</td>
+          <td>Sorted ascending by <code>tileKey = (t &lt;&lt; 20) | (z &lt;&lt; 16) | morton2D(x, y)</code>; columns: <code>tileKey u32</code>, <code>byteOffset u32</code>, <code>byteLength u32</code>, <code>flags u32</code></td>
+          <td>Fetched once per active depth slab via a single Range request and cached in worker memory for O(log N) binary lookup; pruned dry tiles omitted completely.</td>
+        </tr>
+        <tr>
+          <td><strong>Payload Section</strong></td>
+          <td>Planar Paeth-filtered + <code>deflate-raw</code> tiles ordered by <code>(z, t, morton2D(x, y))</code></td>
+          <td>Spatially adjacent frustum tiles lie contiguous on disk, enabling HTTP Range coalescing (merge gaps &lt; 4 KB up to 128 KB).</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>5. Multi-Backend 3D ECEF Ribbon Rendering</h2>
+  <ul>
+    <li><strong>WebGPU (<a href="https://github.com/foss-earth/GMOC/blob/main/src/render/webgpu/webgpuRenderer.ts"><code>webgpuRenderer.ts</code></a>):</strong> Compute shader (<code>@workgroup_size(64)</code>) writes <code>particleMeta</code> and <code>trailRing</code> storage buffers; 1 instanced draw call (<code>forcedInstanceCount</code>) renders camera-relative (RTE) WGS84 tapered ribbons with smooth signed-distance edge AA.</li>
+    <li><strong>WebGL2 (<a href="https://github.com/foss-earth/GMOC/blob/main/src/render/webgl2/webgl2Renderer.ts"><code>webgl2Renderer.ts</code></a>):</strong> Feedback-loop-safe 2-micro-draw pattern: ping-pong <code>headA ↔ headB</code> (<code>N</code> pixels) followed by a scissored 1-band blit into <code>trailRingTex</code>, then 1 instanced ribbon draw call reading via <code>texelFetch</code> with birth-flag discontinuity culling (<code>w &lt; 0</code>).</li>
+    <li><strong>WebGL1 (<a href="https://github.com/foss-earth/GMOC/blob/main/src/render/webgl1/workerFallbackRenderer.ts"><code>workerFallbackRenderer.ts</code></a>):</strong> Capped ≤ 3,072 particles × 8 segments running the identical spherical RK2 integrator into one shared Babylon <code>Mesh</code>.</li>
+  </ul>
+
+  <h2>6. Host Integration &amp; Performance Contracts</h2>
+  <ul>
+    <li><a href="https://github.com/foss-earth/app/blob/main/src/gmoc/index.ts"><code>app/src/gmoc/index.ts</code></a> keeps the eager tab shell tiny and loads <a href="https://github.com/foss-earth/app/blob/main/src/gmoc/feature.ts"><code>app/src/gmoc/feature.ts</code></a> strictly via <code>defineLazyFeature</code>.</li>
+    <li>Integrates with <a href="https://github.com/foss-earth/docs/blob/main/docs/render-on-demand.md">render-on-demand</a> via <code>scheduler.beginContinuous()</code> / <code>endContinuous()</code> while playing and stops immediately on pause.</li>
+    <li>Emits <code>gmoc.stream</code>, <code>gmoc.advect</code>, and <code>gmoc.render</code> sections to the frame budget profiler and registers under <a href="https://github.com/foss-earth/about"><code>@foss-earth/about</code></a> build provenance.</li>
+  </ul>
+</body>
+</html>

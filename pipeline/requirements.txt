@@ -1,0 +1,6 @@
+numpy>=1.26.0
+xarray>=2024.3.0
+netCDF4>=1.6.5
+zarr>=2.17.0
+earthaccess>=0.9.0
+scipy>=1.12.0

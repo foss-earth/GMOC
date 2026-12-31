@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FOSS Earth GMOC — Standalone Dev Harness</title>
+  <style>
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #040914; color: #e6edf3; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    #renderCanvas { width: 100%; height: 100%; display: block; outline: none; }
+    #panelDock { position: fixed; top: 12px; left: 12px; width: 350px; max-width: calc(100vw - 24px); max-height: calc(100vh - 24px); overflow: auto; background: rgba(12, 18, 28, 0.88); border: 1px solid rgba(148, 163, 184, 0.35); border-radius: 10px; backdrop-filter: blur(8px); }
+    .foss-earth-parameter__pills { display: inline-flex; flex-wrap: wrap; padding: 2px; border: 1px solid rgb(148 163 184 / 40%); border-radius: 8px; gap: 2px; }
+    .foss-earth-choice { position: relative; display: inline-flex; align-items: center; padding: 2px 6px; border-radius: 6px; font-size: 12px; cursor: pointer; }
+    .foss-earth-choice > input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .foss-earth-choice:has(> input:checked) { background: rgb(56 189 248 / 28%); box-shadow: inset 0 0 0 1px rgb(56 189 248 / 75%); font-weight: 600; }
+    .foss-earth-switch { width: 30px; height: 16px; border-radius: 999px; background: rgba(148,163,184,0.35); padding: 2px; box-sizing: border-box; }
+    .foss-earth-switch__knob { width: 12px; height: 12px; border-radius: 50%; background: #fff; transition: transform 0.15s; }
+    .foss-earth-switch:has(> input:checked) { background: #38bdf8; }
+    .foss-earth-switch:has(> input:checked) .foss-earth-switch__knob { transform: translateX(14px); }
+  </style>
+</head>
+<body>
+  <canvas id="renderCanvas"></canvas>
+  <aside id="panelDock"></aside>
+  <script type="module" src="/src/devHarness.ts"></script>
+</body>
+</html>

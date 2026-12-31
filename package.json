@@ -1,0 +1,98 @@
+{
+  "name": "@foss-earth/gmoc",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Multi-depth 3D Global Meridional Overturning Circulation (GMOC / AMOC) and mesoscale ocean current visualization for FOSS Earth.",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/foss-earth/GMOC.git"
+  },
+  "sideEffects": [
+    "./src/panel/panel.css",
+    "./dist/panel/panel.css"
+  ],
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./settings": {
+      "source": "./src/settings.ts",
+      "types": "./dist/settings.d.ts",
+      "import": "./dist/settings.js"
+    },
+    "./stream": {
+      "source": "./src/stream/index.ts",
+      "types": "./dist/stream/index.d.ts",
+      "import": "./dist/stream/index.js"
+    },
+    "./render": {
+      "source": "./src/render/index.ts",
+      "types": "./dist/render/index.d.ts",
+      "import": "./dist/render/index.js"
+    },
+    "./panel": {
+      "source": "./src/panel/index.ts",
+      "types": "./dist/panel/index.d.ts",
+      "import": "./dist/panel/index.js"
+    },
+    "./panel.css": {
+      "source": "./src/panel/panel.css",
+      "default": "./dist/panel/panel.css"
+    },
+    "./fixtures": {
+      "source": "./src/fixtures/syntheticOcean.ts",
+      "types": "./dist/fixtures/syntheticOcean.d.ts",
+      "import": "./dist/fixtures/syntheticOcean.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src",
+    "public/data",
+    "docs",
+    "pipeline",
+    "README.md",
+    "AGENTS.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "scripts": {
+    "dev": "vite --port 3610",
+    "build": "tsc -p tsconfig.build.json && node scripts/copy-assets.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run --maxWorkers=50%",
+    "test:watch": "vitest",
+    "lint": "eslint . --cache --cache-strategy content --cache-location node_modules/.cache/eslint/",
+    "generate:fixture": "node pipeline/generate_fixture_pack.mjs",
+    "check:implementation": "npm run typecheck && npm run lint && npm test && npm run build"
+  },
+  "peerDependencies": {
+    "@babylonjs/core": "^8.56.2",
+    "@g-ai/tabs-ui": ">=0.1.0"
+  },
+  "peerDependenciesMeta": {
+    "@babylonjs/core": {
+      "optional": true
+    },
+    "@g-ai/tabs-ui": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@babylonjs/core": "8.56.2",
+    "@eslint/js": "9.39.4",
+    "@g-ai/tabs-ui": "file:../../g-ai/tabs-ui",
+    "@types/node": "24.12.4",
+    "eslint": "9.39.4",
+    "globals": "17.6.0",
+    "jsdom": "29.1.1",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.59.3",
+    "vite": "8.3.4",
+    "vitest": "4.1.6"
+  }
+}

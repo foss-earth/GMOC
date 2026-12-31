@@ -1,0 +1,10 @@
+node_modules/
+dist/
+build/
+.vite/
+*.tsbuildinfo
+__pycache__/
+*.pyc
+.venv/
+# Real ECCO full-resolution packs are large; keep tiny synthetic dev fixtures tracked explicitly if desired
+public/data/ecco/

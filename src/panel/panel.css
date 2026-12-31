@@ -1,0 +1,193 @@
+/*
+ * Scoped GMOC tab panel styles matching FOSS Earth host light/dark theme tokens
+ * and `docs/docs/ui-layout.md` compact paragraph-grid rules.
+ */
+
+.foss-earth-status-section.foss-earth-gmoc {
+  display: flex;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 8px;
+  box-sizing: border-box;
+  padding: calc(6px * var(--ui-padding-scale, 1)) calc(8px * var(--ui-padding-scale, 1));
+  min-width: 0;
+  max-width: 100%;
+}
+
+.foss-earth-gmoc [hidden] {
+  display: none !important;
+}
+
+.foss-earth-gmoc .foss-earth-gmoc__section {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  padding-top: calc(7px * var(--ui-padding-scale, 1));
+  border-top: 1px solid rgba(128, 128, 128, 0.22);
+}
+
+.foss-earth-gmoc .foss-earth-gmoc__section:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.foss-earth-gmoc .foss-earth-gmoc__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.foss-earth-gmoc .foss-earth-gmoc__group-title,
+.foss-earth-gmoc .foss-earth-gmoc__label {
+  font-size: calc(12px * var(--ui-font-scale, 1));
+  font-weight: 600;
+  opacity: 0.88;
+  white-space: nowrap;
+}
+
+.foss-earth-gmoc .foss-earth-gmoc__switch-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 6px;
+  border: 1px solid rgb(148 163 184 / 35%);
+  border-radius: 8px;
+  font-size: calc(12px * var(--ui-font-scale, 1));
+  cursor: pointer;
+  user-select: none;
+}
+
+.foss-earth-gmoc .foss-earth-gmoc__switch-row > input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.foss-earth-gmoc .foss-earth-parameter__action {
+  min-height: 24px;
+  border: 1px solid rgb(148 163 184 / 45%);
+  border-radius: 6px;
+  padding: 2px 7px;
+  font-size: calc(12px * var(--ui-font-scale, 1));
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.foss-earth-gmoc .foss-earth-parameter__action:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.foss-earth-gmoc .foss-earth-gmoc__preset-btn[aria-pressed="true"],
+.foss-earth-gmoc .foss-earth-gmoc__play-btn[aria-pressed="true"]:enabled {
+  background: rgb(56 189 248 / 24%);
+  box-shadow: inset 0 0 0 1px rgb(56 189 248 / 72%);
+  font-weight: 600;
+}
+
+:root[data-theme="light"] .foss-earth-gmoc .foss-earth-gmoc__preset-btn[aria-pressed="true"],
+:root[data-theme="light"] .foss-earth-gmoc .foss-earth-gmoc__play-btn[aria-pressed="true"]:enabled,
+[data-ui-theme="light"] .foss-earth-gmoc .foss-earth-gmoc__preset-btn[aria-pressed="true"],
+[data-ui-theme="light"] .foss-earth-gmoc .foss-earth-gmoc__play-btn[aria-pressed="true"]:enabled {
+  background: rgb(37 99 235 / 14%);
+  box-shadow: inset 0 0 0 1px rgb(37 99 235 / 62%);
+}
+
+.foss-earth-gmoc .foss-earth-gmoc__slider-row {
+  padding: 3px 6px;
+  border: 1px solid rgb(148 163 184 / 28%);
+  border-radius: 8px;
+}
+
+.foss-earth-gmoc .foss-earth-gmoc__range {
+  width: 136px;
+  max-width: 100%;
+  accent-color: rgb(56 189 248);
+  cursor: pointer;
+}
+
+:root[data-theme="light"] .foss-earth-gmoc .foss-earth-gmoc__range,
+[data-ui-theme="light"] .foss-earth-gmoc .foss-earth-gmoc__range {
+  accent-color: rgb(37 99 235);
+}
+
+.foss-earth-gmoc .foss-earth-gmoc__readout {
+  font-size: calc(12px * var(--ui-font-scale, 1));
+  font-variant-numeric: tabular-nums;
+  opacity: 0.9;
+  white-space: nowrap;
+}
+
+/* Dropdowns fit their own text (ui-layout.md) */
+.foss-earth-gmoc .foss-earth-gmoc__select {
+  width: auto;
+  max-width: 100%;
+  align-self: flex-start;
+  min-height: 24px;
+  padding: 1px 6px;
+  border: 1px solid rgb(148 163 184 / 45%);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font-size: calc(12px * var(--ui-font-scale, 1));
+}
+
+.foss-earth-gmoc .foss-earth-gmoc__footer {
+  border-top: 1px solid rgba(128, 128, 128, 0.22);
+  padding-top: 4px;
+}
+
+.foss-earth-gmoc .foss-earth-gmoc__footer-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
+}
+
+.foss-earth-gmoc .foss-earth-gmoc__stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding: 5px 7px;
+  border-radius: 6px;
+  background: rgba(128, 128, 128, 0.1);
+  font-size: calc(11.5px * var(--ui-font-scale, 1));
+  font-variant-numeric: tabular-nums;
+}
+
+.foss-earth-gmoc__stat {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.foss-earth-gmoc__stat-label {
+  opacity: 0.72;
+}
+
+.foss-earth-gmoc__stat-value {
+  font-weight: 600;
+}
+
+.foss-earth-gmoc__error {
+  margin: 0;
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: rgb(239 68 68 / 16%);
+  color: #f87171;
+  font-size: calc(11.5px * var(--ui-font-scale, 1));
+}
+
+.foss-earth-gmoc__attribution {
+  margin: 0;
+  font-size: calc(11px * var(--ui-font-scale, 1));
+  line-height: 1.4;
+  opacity: 0.74;
+}

@@ -1,0 +1,172 @@
+{
+  "schemaVersion": 1,
+  "datasetId": "synthetic-gmoc-v1-z3-t4",
+  "title": "Synthetic GMOC / AMOC Dev Fixture (ECCO2-Compatible)",
+  "source": "Analytical Global Gyre + AMOC Fixture (swap with NASA ECCO2/V4r4 via pipeline/build_ecco_gmoc.py)",
+  "attribution": "Ocean velocity, temperature & salinity derived from NASA ECCO / ECCO2 (MITgcm) schema; dev fixture generated analytically.",
+  "generatedAt": "2026-12-31T07:09:53.605Z",
+  "tileSize": 64,
+  "apron": 1,
+  "maxZoom": 3,
+  "timestamps": [
+    "2023-01-15",
+    "2023-02-15",
+    "2023-03-15",
+    "2023-04-15"
+  ],
+  "periodicLoop": true,
+  "depths": [
+    {
+      "depthMeters": 5,
+      "label": "5 m (Surface)",
+      "packUrl": "./depth-0005m.gmocpack",
+      "vMax": 2.5,
+      "tRange": {
+        "min": -2,
+        "max": 32
+      },
+      "sRange": {
+        "min": 30,
+        "max": 38
+      },
+      "maxZoom": 3,
+      "byteLength": 1257701,
+      "wetTileCount": 624,
+      "totalTileCount": 680,
+      "sha256": "1583264b40f2cc51f8e9ddfa466cfc62174bf58c4a5b197bdc6e14306aa39b08"
+    },
+    {
+      "depthMeters": 100,
+      "label": "100 m (Mixed Layer)",
+      "packUrl": "./depth-0100m.gmocpack",
+      "vMax": 2,
+      "tRange": {
+        "min": -2,
+        "max": 29
+      },
+      "sRange": {
+        "min": 31,
+        "max": 37.8
+      },
+      "maxZoom": 3,
+      "byteLength": 1244669,
+      "wetTileCount": 624,
+      "totalTileCount": 680,
+      "sha256": "e13c62a150ba3b332136f304a3a3177e4d111d6d3b5aeb33d979385a11cda655"
+    },
+    {
+      "depthMeters": 300,
+      "label": "300 m (Thermocline)",
+      "packUrl": "./depth-0300m.gmocpack",
+      "vMax": 1.4,
+      "tRange": {
+        "min": -1.5,
+        "max": 23
+      },
+      "sRange": {
+        "min": 32.5,
+        "max": 37
+      },
+      "maxZoom": 3,
+      "byteLength": 1201463,
+      "wetTileCount": 624,
+      "totalTileCount": 680,
+      "sha256": "40d2f79948a254a12095f342c2966c9831166aa7d6fb61c44fc7130aa29ed452"
+    },
+    {
+      "depthMeters": 600,
+      "label": "600 m (Shallow/Deep)",
+      "packUrl": "./depth-0600m.gmocpack",
+      "vMax": 0.95,
+      "tRange": {
+        "min": -1,
+        "max": 17
+      },
+      "sRange": {
+        "min": 33.4,
+        "max": 36.4
+      },
+      "maxZoom": 3,
+      "byteLength": 1121801,
+      "wetTileCount": 612,
+      "totalTileCount": 680,
+      "sha256": "56680fafb006376799b7a4504df9f1e242ae73c04b531f98ea7c29514dfde1ec"
+    },
+    {
+      "depthMeters": 1000,
+      "label": "1000 m (Intermediate)",
+      "packUrl": "./depth-1000m.gmocpack",
+      "vMax": 0.65,
+      "tRange": {
+        "min": -0.5,
+        "max": 12
+      },
+      "sRange": {
+        "min": 33.8,
+        "max": 35.8
+      },
+      "maxZoom": 3,
+      "byteLength": 1017674,
+      "wetTileCount": 596,
+      "totalTileCount": 680,
+      "sha256": "90a763c6a258af85a844c0b556f8a8b80bd1a140da180c1938a5c93febd61e26"
+    },
+    {
+      "depthMeters": 1500,
+      "label": "1500 m (Upper NADW)",
+      "packUrl": "./depth-1500m.gmocpack",
+      "vMax": 0.42,
+      "tRange": {
+        "min": -0.5,
+        "max": 8.5
+      },
+      "sRange": {
+        "min": 34.2,
+        "max": 35.5
+      },
+      "maxZoom": 3,
+      "byteLength": 961035,
+      "wetTileCount": 588,
+      "totalTileCount": 680,
+      "sha256": "d18c7a8c06119155a93cfe22145e6164cc6e87a2e5099d2515846249d81897f5"
+    },
+    {
+      "depthMeters": 2500,
+      "label": "2500 m (Deep NADW)",
+      "packUrl": "./depth-2500m.gmocpack",
+      "vMax": 0.35,
+      "tRange": {
+        "min": -0.5,
+        "max": 5
+      },
+      "sRange": {
+        "min": 34.4,
+        "max": 35.2
+      },
+      "maxZoom": 3,
+      "byteLength": 606155,
+      "wetTileCount": 500,
+      "totalTileCount": 680,
+      "sha256": "cec52b59b8b1e26173cfc572c4ddc0733dbc0fdffb9137678c669dcea8af3cc6"
+    },
+    {
+      "depthMeters": 4000,
+      "label": "4000 m (Abyssal AABW)",
+      "packUrl": "./depth-4000m.gmocpack",
+      "vMax": 0.25,
+      "tRange": {
+        "min": -1,
+        "max": 3
+      },
+      "sRange": {
+        "min": 34.5,
+        "max": 35
+      },
+      "maxZoom": 3,
+      "byteLength": 37990,
+      "wetTileCount": 128,
+      "totalTileCount": 680,
+      "sha256": "0752523c51d28c166c532ec766b366f761e7d866e9d1ed937867d7c3cbd2ec08"
+    }
+  ]
+}
