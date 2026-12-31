@@ -56,28 +56,44 @@ const float PI = 3.14159265359;
 const float TWO_PI = 6.28318530718;
 const float HALF_PI = 1.57079632679;
 
-vec4 sampleOne(vec2 lonLat, sampler2D atlas, sampler2D ptTex) {
-  float gU = fract((lonLat.x + PI) / TWO_PI);
-  float gV = clamp((HALF_PI - lonLat.y) / PI, 0.0002, 0.9998);
-  vec4 pt = texture2D(ptTex, vec2(gU, gV));
-  if (pt.a < 0.5) return vec4(0.0, 0.0, 0.0, -1.0);
-  float sx = floor(pt.r * 255.0 + 0.5);
-  float sy = floor(pt.g * 255.0 + 0.5);
-  float zr = floor(pt.b * 255.0 + 0.5);
-  float ty = exp2(zr);
-  float tx = 2.0 * ty;
-  vec2 localUV = (vec2(1.0) + vec2(fract(gU * tx), fract(gV * ty)) * 62.0) * (1.0 / 64.0);
-  vec4 raw = texture2D(atlas, (vec2(sx, sy) + localUV) * uOverlay.z);
-  if (raw.a <= 0.12) return vec4(0.0);
-  vec2 s = (raw.rg * 255.0 - vec2(128.0)) * (1.0 / 127.0);
-  float spd = length(s * s);
-  float sal = max(0.004, (raw.a * 255.0 - 1.0) * (1.0 / 254.0));
-  return vec4(spd, raw.b, sal, smoothstep(0.12, 0.35, raw.a));
+#ifdef WEBGL2
+#define GMOC_SAMPLE_LOD0(TEX, UV) textureLod(TEX, UV, 0.0)
+#else
+#define GMOC_SAMPLE_LOD0(TEX, UV) texture2D(TEX, UV)
+#endif
+
+#define SAMPLE_OVERLAY_SLOT(LON_LAT, ATLAS_TEX, PT_TEX, OUT_VEC) \
+{ \
+  float _gU = fract(((LON_LAT).x + PI) / TWO_PI); \
+  float _gV = clamp((HALF_PI - (LON_LAT).y) / PI, 0.0002, 0.9998); \
+  vec4 _pt = GMOC_SAMPLE_LOD0(PT_TEX, vec2(_gU, _gV)); \
+  if (_pt.a < 0.5) { \
+    OUT_VEC = vec4(0.0, 0.0, 0.0, -1.0); \
+  } else { \
+    float _sx = floor(_pt.r * 255.0 + 0.5); \
+    float _sy = floor(_pt.g * 255.0 + 0.5); \
+    float _zr = floor(_pt.b * 255.0 + 0.5); \
+    float _ty = exp2(_zr); \
+    float _tx = 2.0 * _ty; \
+    vec2 _localUV = (vec2(1.0) + vec2(fract(_gU * _tx), fract(_gV * _ty)) * 62.0) * (1.0 / 64.0); \
+    vec2 _atlasUV = (vec2(_sx, _sy) + _localUV) * uOverlay.z; \
+    vec4 _raw = GMOC_SAMPLE_LOD0(ATLAS_TEX, _atlasUV); \
+    if (_raw.a <= 0.12) { \
+      OUT_VEC = vec4(0.0); \
+    } else { \
+      vec2 _s = (_raw.rg * 255.0 - vec2(128.0)) * (1.0 / 127.0); \
+      float _spd = length(_s * _s); \
+      float _sal = max(0.004, (_raw.a * 255.0 - 1.0) * (1.0 / 254.0)); \
+      OUT_VEC = vec4(_spd, _raw.b, _sal, smoothstep(0.12, 0.35, _raw.a)); \
+    } \
+  } \
 }
 
 void main(void) {
-  vec4 a0 = sampleOne(vLonLat, atlasS0, pageTableS0);
-  vec4 a1 = sampleOne(vLonLat, atlasS1, pageTableS1);
+  vec4 a0;
+  vec4 a1;
+  SAMPLE_OVERLAY_SLOT(vLonLat, atlasS0, pageTableS0, a0);
+  SAMPLE_OVERLAY_SLOT(vLonLat, atlasS1, pageTableS1, a1);
   vec4 s = a0.a < 0.0 ? a1 : (a1.a < 0.0 ? a0 : mix(a0, a1, uOverlay.y));
   if (s.a <= 0.5) discard;
   int mode = int(uOverlay.x + 0.5);

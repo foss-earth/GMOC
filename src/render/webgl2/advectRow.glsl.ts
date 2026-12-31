@@ -161,7 +161,7 @@ void main(void) {
   bool needsRespawn = (uStep.w > 0.5) || (prev.z <= 0.0) || (age < 0.5) || !inVisibleCone(prev.x, prev.y);
 
   if (!needsRespawn) {
-    float deepBoost = isDeep ? 2.6 : 1.0;
+    float deepBoost = isDeep ? 3.2 : 1.0;
     float dtSim = uStep.x * uAtlas.w * deepBoost;
     vec4 s1 = sampleOcean(prev.x, prev.y, isDeep);
     if (s1.w > 0.0 && length(s1.xy) >= 0.002) {

@@ -167,9 +167,9 @@ fn main(@builtin(global_invocation_id) gid : vec3<u32>) {
   }
 
   if (!needsRespawn) {
-    // Deep AMOC flows (0.05..0.35 m/s) receive a 2.6x visual advection boost so their
+    // Deep AMOC flows (0.05..0.35 m/s) receive a 3.2x visual advection boost so their
     // cyan conveyor ribbons stretch cleanly underneath fast surface western boundary jets.
-    let deepBoost = select(1.0, 2.6, isDeep);
+    let deepBoost = select(1.0, 3.2, isDeep);
     let dtSim = params.stepInfo.x * params.flags.y * deepBoost;
     let s1 = sampleOcean(lon, lat, isDeep);
     if (s1.w <= 0.0) {

@@ -113,7 +113,20 @@ python3 -m venv .venv
 source .venv/bin/activate
 pip install -r pipeline/requirements.txt</code></pre>
 
-  <h3>Option A: NASA ECCO V4r4 (0.5°, Monthly Climatology via PO.DAAC <code>earthaccess</code>)</h3>
+  <h3>Option A: Direct NASA NAS ECCO2 Cube92 (0.25° Mesoscale Eddies, No Credentials Required)</h3>
+  <p>
+    Streams public NASA Ames NAS ECCO2 Cube92 (<code>cs_510</code>, <code>1440×720×50</code>, 0.25° MITgcm) NetCDF-3 snapshots directly from <code>https://data.nas.nasa.gov/ecco/cs_510/</code>, extracts only the 8 curated depth levels in memory, applies exact wet-aware area-averaging across pyramid LODs, and writes static GitHub Pages-ready <code>.gmocpack</code> archives (&le; 65 MB total for 12 monthly 2018 snapshots):
+  </p>
+  <pre><code>python3 pipeline/build_ecco_gmoc.py \
+  --source ecco2-nas \
+  --max-zoom 3 \
+  --deep-max-zoom 2 \
+  --scalar-bits 6 \
+  --timesteps 12 \
+  --cache-dir /tmp/ecco2_cache \
+  --out public/data</code></pre>
+
+  <h3>Option B: NASA ECCO V4r4 (0.5°, Monthly Climatology via PO.DAAC <code>earthaccess</code>)</h3>
   <p>
     Requires a free NASA Earthdata login (stored in <code>~/.netrc</code> by <code>earthaccess.login()</code>). Never commit credentials to Git.
   </p>
@@ -124,9 +137,9 @@ pip install -r pipeline/requirements.txt</code></pre>
   --timesteps 12 \
   --out public/data</code></pre>
 
-  <h3>Option B: NASA ECCO2 Cube92 (0.25° Mesoscale Eddies from Local NetCDF/Zarr)</h3>
+  <h3>Option C: Local NASA ECCO2 Cube92 NetCDF/Zarr Directory</h3>
   <p>
-    Download ECCO2 Cube92 <code>UVEL</code>/<code>VVEL</code>/<code>THETA</code>/<code>SALT</code> lat-lon NetCDF slices from the NAS ECCO2 portal or APDRC into a local directory, then run:
+    If you already have local ECCO2 Cube92 <code>UVEL</code>/<code>VVEL</code>/<code>THETA</code>/<code>SALT</code> lat-lon NetCDF or Zarr slices, run:
   </p>
   <pre><code>python3 pipeline/build_ecco_gmoc.py \
   --source ecco2 \

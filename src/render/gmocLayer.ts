@@ -492,7 +492,7 @@ export function createGmocLayer(options: GmocLayerOptions): GmocLayerHandle {
       // Altitude-adaptive advection step so currents keep Perpetual Ocean 2 visual length from orbit to eddies.
       // Clamp dtSec <= 25 ms so low-FPS software renderers never overshoot coastlines with giant jumps.
       const advectDtSec = Math.min(0.025, dtSec);
-      const altScale = Math.max(0.22, Math.min(2.1, camData.camAltM / 3_500_000));
+      const altScale = Math.max(0.22, Math.min(4.2, camData.camAltM / 3_200_000));
       const dtSimSeconds = 3600 * 3.0 * advectDtSec * 60 * altScale * spdMult;
       const ribbonWidthPx = Math.max(1.2, Math.min(3.4, 1.55 + 0.35 * Math.log10(Math.max(100_000, camData.camAltM) / 100_000))) * dpr;
 

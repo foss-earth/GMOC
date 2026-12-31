@@ -383,13 +383,36 @@ export function createGmocStreamClient(options: GmocStreamClientOptions): GmocSt
       }
 
       if (deepSlab) {
-        syncSlotSet(slotStates[GMOC_SLOT_DEEP_T0]!, deepSlab, t0, reqsT0, planSig);
+        const deepMaxZoom = Math.min(manifest.maxZoom, deepSlab.maxZoom);
+        const shallowMaxZoom = Math.min(manifest.maxZoom, shallowSlab.maxZoom);
+        let deepReqsT0 = reqsT0;
+        let deepReqsT1 = reqsT1;
+        let deepPlanSig = planSig;
+        if (deepMaxZoom !== shallowMaxZoom) {
+          const deepPlan = planFrustumTiles(input.camera, {
+            maxZoom: deepMaxZoom,
+            activeTimesteps: [t0],
+            prefetchTimestep: null,
+          });
+          deepPlanSig = deepPlan.visibleTiles.map(c => `${c.z}/${c.x}/${c.y}`).join(",");
+          const buildDeepSpecs = (t: number): WorkerTileSpec[] =>
+            deepPlan.requests.map(r => ({
+              t,
+              z: r.z,
+              x: r.x,
+              y: r.y,
+              priority: r.priority,
+            }));
+          deepReqsT0 = buildDeepSpecs(t0);
+          deepReqsT1 = buildDeepSpecs(t1);
+        }
+        syncSlotSet(slotStates[GMOC_SLOT_DEEP_T0]!, deepSlab, t0, deepReqsT0, deepPlanSig);
         syncSlotSet(
           slotStates[GMOC_SLOT_DEEP_T1]!,
           deepSlab,
           t1 !== t0 ? t1 : t0,
-          t1 !== t0 ? reqsT1 : reqsT0,
-          planSig,
+          t1 !== t0 ? deepReqsT1 : deepReqsT0,
+          deepPlanSig,
         );
       } else {
         // Cancel any lingering deep slot work when in Single Depth mode
