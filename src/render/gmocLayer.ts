@@ -215,11 +215,17 @@ export function createGmocLayer(options: GmocLayerOptions): GmocLayerHandle {
       },
       onManifestLoaded(manifest) {
         if (disposed) return;
+        lastStreamSyncMs = -Infinity;
         lastError = null;
         options.onManifestLoaded?.(manifest);
         renderer?.resetParticles();
         tileArrivalBurstFrames = Math.max(tileArrivalBurstFrames, 3);
         syncContinuousMode();
+        requestRender();
+      },
+      onInitialCoverage() {
+        if (disposed || !state.enabled) return;
+        lastStreamSyncMs = -Infinity;
         requestRender();
       },
       onError(message) {
@@ -274,15 +280,14 @@ export function createGmocLayer(options: GmocLayerOptions): GmocLayerHandle {
     if (!stream || !state.dataUrl) return;
     if (loadedDataUrl === state.dataUrl && (stream.getManifest() || manifestPromise)) return;
     loadedDataUrl = state.dataUrl;
-    manifestPromise = stream
-      .loadManifest(state.dataUrl)
-      .catch((err: unknown) => {
-        manifestPromise = null;
-        lastError = err instanceof Error ? err.message : String(err);
-        options.onError?.(lastError);
-        throw err;
-      });
-    void manifestPromise.catch(() => {});
+    const pending = stream.loadManifest(state.dataUrl);
+    manifestPromise = pending;
+    void pending.catch((err: unknown) => {
+      if (disposed || pending !== manifestPromise) return;
+      manifestPromise = null;
+      lastError = err instanceof Error ? err.message : String(err);
+      options.onError?.(lastError);
+    });
   }
 
   function computeCameraData(
@@ -336,6 +341,7 @@ export function createGmocLayer(options: GmocLayerOptions): GmocLayerHandle {
       snapshot: {
         eyeEcef: { x: eyeEcef.x, y: eyeEcef.y, z: eyeEcef.z },
         forwardEcef: { x: curForward.x, y: curForward.y, z: curForward.z },
+        viewProjectionRTE: viewProjRTE.m,
         fovYRad: camera.fov || 0.8,
         viewportWidthCss,
         viewportHeightCss,
@@ -372,6 +378,7 @@ export function createGmocLayer(options: GmocLayerOptions): GmocLayerHandle {
       const dataUrlChanged = next.dataUrl !== prev.dataUrl;
 
       if (next.enabled) {
+        if (enabledChanged || next.timeIndex !== prev.timeIndex) lastStreamSyncMs = -Infinity;
         ensureManifestLoaded();
         if (densityChanged && currentDensity !== next.density) {
           rebuildBackendRenderer();
@@ -390,6 +397,7 @@ export function createGmocLayer(options: GmocLayerOptions): GmocLayerHandle {
           requestRender();
         }
       } else {
+        if (enabledChanged) stream?.suspend();
         renderer?.setVisible(false);
         scalarOverlay?.setVisible(false);
         tileArrivalBurstFrames = 0;
@@ -509,7 +517,7 @@ export function createGmocLayer(options: GmocLayerOptions): GmocLayerHandle {
         dtSimSeconds,
         advectScale: 1.0,
         timeFrac: slabs.timeFrac,
-        dualDepth: state.mode === "dual",
+        dualDepth: slabs.deep !== null,
         shallowVMax,
         deepVMax,
         visibleBounds: lastVisibleBounds,

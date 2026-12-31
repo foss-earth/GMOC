@@ -51,6 +51,40 @@ describe("Frustum-only JIT tile planner", () => {
     }
   });
 
+  it("uses viewProjectionRTE to cull off-viewport tiles excluded by perspective frustum", () => {
+    // Gulf Stream camera looking nadir at (37.5N, 66.5W), 2.3 Mm altitude, with a narrow perspective matrix.
+    const cam = nadirCameraAt(37.5, -66.5, 2_300_000);
+    const fx = cam.forwardEcef.x, fy = cam.forwardEcef.y, fz = cam.forwardEcef.z;
+    // Build an orthonormal camera basis (right = normalize(forward x north), up = right x forward)
+    let rx = fy * 1 - fz * 0, ry = fz * 0 - fx * 1, rz = fx * 0 - fy * 0;
+    const rLen = Math.hypot(rx, ry, rz);
+    rx /= rLen; ry /= rLen; rz /= rLen;
+    const ux = ry * fz - rz * fy, uy = rz * fx - rx * fz, uz = rx * fy - ry * fx;
+    const aspect = cam.viewportWidthCss / cam.viewportHeightCss;
+    const fScale = 1 / Math.tan(cam.fovYRad * 0.5);
+    const xScale = fScale / aspect;
+    // Babylon row-vector clip transform: v * M -> [dot(v,right)*xScale, dot(v,up)*fScale, 0, dot(v,fwd)]
+    const viewProjectionRTE = [
+      rx * xScale, ux * fScale, 0, fx,
+      ry * xScale, uy * fScale, 0, fy,
+      rz * xScale, uz * fScale, 0, fz,
+      0, 0, 0, 0,
+    ];
+    const plan = planFrustumTiles({ ...cam, viewProjectionRTE }, {
+      maxZoom: 3,
+      activeTimesteps: [0],
+    });
+    const fine = plan.visibleTiles.filter(t => t.z >= 2);
+    expect(fine.length).toBeGreaterThan(0);
+    for (const tile of fine) {
+      const b = tileGeoBounds(tile.z, tile.x, tile.y);
+      expect(b.lonCenterDeg > 110 || b.lonCenterDeg < -120).toBe(false);
+    }
+    // Narrow perspective frustum must select strictly fewer or equal tiles than the enclosing diagonal cone.
+    const conePlan = planFrustumTiles(cam, { maxZoom: 3, activeTimesteps: [0] });
+    expect(fine.length).toBeLessThanOrEqual(conePlan.visibleTiles.filter(t => t.z >= 2).length);
+  });
+
   it("holds back non-root requests during rapid camera slewing (fast-turn T5)", () => {
     const plan = planFrustumTiles(nadirCameraAt(37.5, -66.5, 1_800_000, 2.5), {
       maxZoom: 3,

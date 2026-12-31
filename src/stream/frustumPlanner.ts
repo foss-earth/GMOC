@@ -33,6 +33,8 @@ export interface FrustumCameraSnapshot {
   readonly eyeEcef: Vec3Like;
   /** Unit forward direction in ECEF. */
   readonly forwardEcef: Vec3Like;
+  /** Column-major camera-relative ECEF to clip matrix, including off-axis projection. */
+  readonly viewProjectionRTE?: ArrayLike<number>;
   /** Vertical field of view in radians. */
   readonly fovYRad: number;
   /** Viewport width in CSS pixels (devicePixelRatio-independent). */
@@ -47,7 +49,7 @@ export interface FrustumPlanOptions {
   readonly maxZoom: number;
   readonly activeTimesteps: readonly number[];
   readonly prefetchTimestep?: number | null;
-  /** Target CSS pixels per interior velocity cell (default 6.0 -> ~372 px per 62-cell tile). */
+  /** Target CSS pixels per interior velocity cell (default 8.5, or 527 px per tile). */
   readonly targetCssPixelsPerCell?: number;
   /** Hold back z > 0 requests while camera angular velocity exceeds this (rad/s, default 1.2). */
   readonly fastTurnHoldbackRadPerSec?: number;
@@ -183,9 +185,8 @@ function clampAngleToLonRange(lonDeg: number, minLonDeg: number, maxLonDeg: numb
 }
 
 /**
- * Exact spherical patch + frustum visibility test for equirectangular tile (z, x, y).
- * Computes the true closest point on the tile to the camera subpoint and tests
- * a 9-point patch grid + closest point against both the horizon plane and camera frustum cone.
+ * Test the patch grid and camera subpoints against the horizon and viewport.
+ * Hosts without a projection matrix fall back to the enclosing cone.
  */
 function evaluateTileVisibility(
   z: number,
@@ -234,16 +235,23 @@ function evaluateTileVisibility(
   const testPoint = (lonDeg: number, latDeg: number): void => {
     const u = lonLatDegToUnitEcef(lonDeg, latDeg);
     const hDot = dot3(u[0], u[1], u[2], eyeDir[0], eyeDir[1], eyeDir[2]);
-    if (hDot < horizonCos - 0.03) return;
+    if (hDot < horizonCos - 1e-4) return;
     const vx = u[0] * EARTH_RADIUS_M - camera.eyeEcef.x;
     const vy = u[1] * EARTH_RADIUS_M - camera.eyeEcef.y;
     const vz = u[2] * EARTH_RADIUS_M - camera.eyeEcef.z;
+    const m = camera.viewProjectionRTE;
+    if (m) {
+      const w = vx * m[3]! + vy * m[7]! + vz * m[11]! + m[15]!;
+      if (w <= 0 || Math.abs(vx * m[0]! + vy * m[4]! + vz * m[8]! + m[12]!) > w
+          || Math.abs(vx * m[1]! + vy * m[5]! + vz * m[9]! + m[13]!) > w) return;
+    }
     const dist = Math.hypot(vx, vy, vz);
-    if (dist < minDist) minDist = dist;
     const rDot = dist > 1e-6 ? dot3(vx, vy, vz, fwd[0], fwd[1], fwd[2]) / dist : 1;
     const angle = Math.acos(Math.max(-1, Math.min(1, rDot)));
+    if (!m && angle > halfFovDiag * 1.05) return;
+    if (dist < minDist) minDist = dist;
     if (angle < bestAngle) bestAngle = angle;
-    if (angle <= halfFovDiag * 1.05) anyVisibleSample = true;
+    anyVisibleSample = true;
   };
 
   testPoint(closestLonDeg, closestLatDeg);
@@ -262,7 +270,10 @@ function evaluateTileVisibility(
   const safeDist = Number.isFinite(minDist) ? Math.max(1000, minDist) : EARTH_RADIUS_M;
   const tileArcMeters =
     EARTH_RADIUS_M * Math.max(dLatRad, dLonRad * Math.max(0.2, Math.cos(closestLatDeg * DEG_TO_RAD)));
-  const cssSizePx = (tileArcMeters / safeDist) * focalCssPx;
+  // A hemisphere's arc overstates its size at a distance. No patch can
+  // occupy more pixels than the whole visible globe.
+  const globeDiameter = 2 * focalCssPx * horizonCos / Math.sqrt(Math.max(1e-8, 1 - horizonCos ** 2));
+  const cssSizePx = Math.min(globeDiameter, (tileArcMeters / safeDist) * focalCssPx);
 
   return { visible: true, cssSizePx, screenCenterAngleRad: lookInside ? 0 : bestAngle };
 }

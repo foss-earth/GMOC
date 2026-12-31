@@ -10,6 +10,7 @@ import {
   GMOCPACK_CODEC_DEFLATE_RAW,
   GMOCPACK_CODEC_PAETH_DEFLATE_RAW,
   GMOCPACK_CODEC_RAW,
+  GMOCPACK_ENTRY_BYTES,
   GMOCPACK_HEADER_BYTES,
   coalesceRangeRequests,
   lookupTileByKey,
@@ -38,6 +39,8 @@ export interface WorkerSyncMessage {
   readonly requests: readonly WorkerTileSpec[];
   readonly residentKeys: readonly number[];
   readonly maxConcurrent?: number;
+  /** Directory sizing hint. The verified header always determines the actual length. */
+  readonly wetTileCount?: number;
 }
 
 export interface WorkerCancelMessage {
@@ -72,13 +75,21 @@ export interface WorkerBatchStatsMessage {
 export interface WorkerErrorMessage {
   readonly type: "error";
   readonly slotSetId: number;
+  readonly generation: number;
   readonly message: string;
+}
+
+export interface WorkerCompleteMessage {
+  readonly type: "complete";
+  readonly slotSetId: number;
+  readonly generation: number;
 }
 
 export type WorkerInboundMessage = WorkerSyncMessage | WorkerCancelMessage;
 export type WorkerOutboundMessage =
   | WorkerTileDecodedMessage
   | WorkerBatchStatsMessage
+  | WorkerCompleteMessage
   | WorkerErrorMessage;
 
 interface CachedPack {
@@ -90,12 +101,13 @@ interface CachedPack {
 const MAX_DECODED_CACHE_BYTES = 16 * 1024 * 1024; // 16 MiB cap in worker RAM
 const INITIAL_HEADER_PREFETCH_BYTES = 16_384; // Header (64 B) + typical directory in 1 Range fetch
 
-const packCache = new Map<string, Promise<CachedPack>>();
+const packCache = new Map<string, { result: Promise<CachedPack>; controller: AbortController | null }>();
 const decodedLru = new Map<string, Uint8Array>();
 let decodedCacheBytes = 0;
 
 interface ActiveSlotSync {
   generation: number;
+  packUrl: string;
   controllers: Set<AbortController>;
 }
 const activeSyncs = new Map<number, ActiveSlotSync>();
@@ -182,34 +194,64 @@ function postOut(msg: WorkerOutboundMessage, transfer?: Transferable[]): void {
   }
 }
 
+// All depth/time slots share four network slots, including directory reads.
+let activeRanges = 0;
+const waitingRanges = new Set<() => void>();
 async function fetchRange(
   url: string,
   start: number,
   endExclusive: number,
   signal: AbortSignal,
 ): Promise<{ bytes: Uint8Array; partial: boolean }> {
-  const res = await fetch(url, {
-    headers: { Range: `bytes=${start}-${endExclusive - 1}` },
-    signal,
-    cache: "force-cache",
-  });
-  if (!res.ok && res.status !== 206) {
-    throw new Error(`HTTP ${res.status} fetching ${url} [${start}-${endExclusive - 1}]`);
+  signal.throwIfAborted();
+  if (activeRanges >= 4) {
+    await new Promise<void>((resolve, reject) => {
+      const resume = (): void => {
+        waitingRanges.delete(resume);
+        signal.removeEventListener("abort", abort);
+        resolve();
+      };
+      const abort = (): void => {
+        waitingRanges.delete(resume);
+        reject(signal.reason);
+      };
+      waitingRanges.add(resume);
+      signal.addEventListener("abort", abort, { once: true });
+    });
+  } else {
+    activeRanges++;
   }
-  const buf = new Uint8Array(await res.arrayBuffer());
-  return { bytes: buf, partial: res.status === 206 };
+  try {
+    signal.throwIfAborted();
+    const res = await fetch(url, {
+      headers: { Range: `bytes=${start}-${endExclusive - 1}` },
+      signal,
+      cache: "force-cache",
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status} fetching ${url} [${start}-${endExclusive - 1}]`);
+    const buf = new Uint8Array(await res.arrayBuffer());
+    return { bytes: buf, partial: res.status === 206 };
+  } finally {
+    const next = waitingRanges.values().next().value;
+    if (next) next();
+    else activeRanges--;
+  }
 }
 
 async function ensurePackDirectory(
   packUrl: string,
   slotSetId: number,
+  wetTileCount?: number,
 ): Promise<CachedPack> {
-  let pending = packCache.get(packUrl);
-  if (pending) return pending;
+  const cached = packCache.get(packUrl);
+  if (cached) return cached.result;
 
-  pending = (async () => {
-    const dirCtrl = new AbortController();
-    const first = await fetchRange(packUrl, 0, INITIAL_HEADER_PREFETCH_BYTES, dirCtrl.signal);
+  const dirCtrl = new AbortController();
+  const result = (async () => {
+    const estimate = wetTileCount && Number.isSafeInteger(wetTileCount) && wetTileCount > 0
+      ? Math.min(32_768, GMOCPACK_HEADER_BYTES + wetTileCount * GMOCPACK_ENTRY_BYTES)
+      : INITIAL_HEADER_PREFETCH_BYTES;
+    const first = await fetchRange(packUrl, 0, estimate, dirCtrl.signal);
     postOut({
       type: "stats",
       slotSetId,
@@ -231,7 +273,8 @@ async function ensurePackDirectory(
     if (first.bytes.byteLength >= dirEnd) {
       dirBytes = first.bytes.subarray(header.dirOffset, dirEnd);
     } else {
-      const rest = await fetchRange(packUrl, header.dirOffset, dirEnd, dirCtrl.signal);
+      const tailStart = Math.max(header.dirOffset, first.bytes.byteLength);
+      const rest = await fetchRange(packUrl, tailStart, dirEnd, dirCtrl.signal);
       postOut({
         type: "stats",
         slotSetId,
@@ -244,7 +287,13 @@ async function ensurePackDirectory(
         fullBytes = rest.bytes;
         dirBytes = rest.bytes.subarray(header.dirOffset, dirEnd);
       } else {
-        dirBytes = rest.bytes.subarray(0, header.dirLength);
+        const prefix = first.bytes.subarray(header.dirOffset);
+        if (prefix.byteLength + rest.bytes.byteLength !== header.dirLength) {
+          throw new Error("Truncated GMOC directory.");
+        }
+        dirBytes = new Uint8Array(header.dirLength);
+        dirBytes.set(prefix);
+        dirBytes.set(rest.bytes, prefix.byteLength);
       }
     }
 
@@ -252,37 +301,48 @@ async function ensurePackDirectory(
     return { dir, fullBytes };
   })();
 
+  const pending = { result, controller: dirCtrl as AbortController | null };
   packCache.set(packUrl, pending);
   try {
-    return await pending;
+    const pack = await result;
+    pending.controller = null;
+    return pack;
   } catch (err) {
-    packCache.delete(packUrl);
+    if (packCache.get(packUrl) === pending) packCache.delete(packUrl);
     throw err;
   }
 }
 
-function cancelSlotSync(slotSetId: number): void {
+function cancelSlotSync(slotSetId: number, replacementUrl?: string): void {
   const active = activeSyncs.get(slotSetId);
   if (!active) return;
+  activeSyncs.delete(slotSetId);
   for (const ctrl of active.controllers) ctrl.abort();
   active.controllers.clear();
+  const directory = packCache.get(active.packUrl);
+  if (directory?.controller && active.packUrl !== replacementUrl
+      && !Array.from(activeSyncs.values()).some(s => s.packUrl === active.packUrl)) {
+    packCache.delete(active.packUrl);
+    directory.controller.abort();
+  }
 }
 
 async function handleSync(msg: WorkerSyncMessage): Promise<void> {
   const { generation, slotSetId, packUrl, requests, residentKeys } = msg;
   const maxConcurrent = Math.max(1, Math.min(4, msg.maxConcurrent ?? 4));
 
-  cancelSlotSync(slotSetId);
-  const state: ActiveSlotSync = { generation, controllers: new Set() };
+  cancelSlotSync(slotSetId, packUrl);
+  const state: ActiveSlotSync = { generation, packUrl, controllers: new Set() };
   activeSyncs.set(slotSetId, state);
 
   let pack: CachedPack;
   try {
-    pack = await ensurePackDirectory(packUrl, slotSetId);
+    pack = await ensurePackDirectory(packUrl, slotSetId, msg.wetTileCount);
   } catch (err) {
     if (err instanceof DOMException && err.name === "AbortError") return;
     postOut({
       type: "error",
+      generation,
       slotSetId,
       message: err instanceof Error ? err.message : String(err),
     });
@@ -360,6 +420,7 @@ async function handleSync(msg: WorkerSyncMessage): Promise<void> {
       } catch (err) {
         postOut({
           type: "error",
+          generation,
           slotSetId,
           message: err instanceof Error ? err.message : String(err),
         });
@@ -477,6 +538,7 @@ async function handleSync(msg: WorkerSyncMessage): Promise<void> {
       if (!ctrl.signal.aborted) {
         postOut({
           type: "error",
+          generation,
           slotSetId,
           message: err instanceof Error ? err.message : String(err),
         });
@@ -528,6 +590,14 @@ workerGlobal.addEventListener?.("message", (event: MessageEvent<WorkerInboundMes
     return;
   }
   if (msg.type === "sync") {
-    void handleSync(msg);
+    void handleSync(msg).catch((err: unknown) => {
+      if (activeSyncs.get(msg.slotSetId)?.generation !== msg.generation) return;
+      postOut({ type: "error", generation: msg.generation, slotSetId: msg.slotSetId,
+        message: err instanceof Error ? err.message : String(err) });
+    }).finally(() => {
+      if (activeSyncs.get(msg.slotSetId)?.generation !== msg.generation) return;
+      activeSyncs.delete(msg.slotSetId);
+      postOut({ type: "complete", slotSetId: msg.slotSetId, generation: msg.generation });
+    });
   }
 });

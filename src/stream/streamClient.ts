@@ -63,6 +63,8 @@ export interface GmocStreamClientOptions {
   readonly slotsPerSide?: number;
   readonly sink: GmocStreamSink;
   readonly onManifestLoaded?: (manifest: GmocManifest) => void;
+  /** Request a follow-up frame to refine the first pair of global tiles, even when paused. */
+  readonly onInitialCoverage?: () => void;
   readonly onError?: (message: string) => void;
   readonly createWorker?: () => Worker;
   readonly fetchFn?: typeof fetch;
@@ -87,6 +89,7 @@ export interface GmocStreamClient {
     readonly timeFrac: number;
   };
   syncView(input: GmocSyncViewInput): VisibleGeoBounds | null;
+  suspend(): void;
   /** Retrieve a decoded tile from main-thread cache for WebGL1 CPU fallback advection (if stored). */
   getCpuTileSnapshot?(slotSetId: GmocSlotSetId): {
     readonly allocator: TileAtlasAllocator;
@@ -114,6 +117,8 @@ export function createGmocStreamClient(options: GmocStreamClientOptions): GmocSt
   const fetchFn = options.fetchFn ?? fetch.bind(globalThis);
   let disposed = false;
   let manifest: GmocManifest | null = null;
+  let manifestRequest: AbortController | null = null;
+  let opening = true;
   let manifestBaseUrl = "";
   let keepCpuCopies = false;
 
@@ -173,13 +178,22 @@ export function createGmocStreamClient(options: GmocStreamClientOptions): GmocSt
 
   function handleWorkerMessage(msg: WorkerOutboundMessage): void {
     if (!msg) return;
+    const slotState = slotStates[msg.slotSetId];
+    if (!slotState || ("generation" in msg && msg.generation !== slotState.generation)) return;
     if (msg.type === "error") {
+      slotState.lastPlanSig = "";
       lastError = msg.message;
       options.onError?.(msg.message);
       return;
     }
-    const slotState = slotStates[msg.slotSetId];
-    if (!slotState) return;
+    if (msg.type === "complete") {
+      slotState.inFlight = 0;
+      if (opening && msg.slotSetId === GMOC_SLOT_SHALLOW_T0 && slotState.lastPlanSig) {
+        opening = false;
+        options.onInitialCoverage?.();
+      }
+      return;
+    }
 
     if (msg.type === "stats") {
       slotState.inFlight = msg.inFlight;
@@ -190,7 +204,6 @@ export function createGmocStreamClient(options: GmocStreamClientOptions): GmocSt
     }
 
     if (msg.type === "tile") {
-      if (msg.generation !== slotState.generation) return;
       const rgba = new Uint8Array(msg.rgba);
       const alloc = slotState.allocator.allocate(
         msg.tileKey,
@@ -237,6 +250,14 @@ export function createGmocStreamClient(options: GmocStreamClientOptions): GmocSt
     }
   }
 
+  function cancelSlot(slot: SlotBindingState): void {
+    if (!slot.lastPlanSig && !slot.inFlight) return;
+    slot.generation++;
+    slot.lastPlanSig = "";
+    slot.inFlight = 0;
+    worker?.postMessage({ type: "cancel", slotSetId: slot.id } satisfies WorkerInboundMessage);
+  }
+
   function syncSlotSet(
     slotState: SlotBindingState,
     slab: GmocDepthSlabManifest,
@@ -268,7 +289,10 @@ export function createGmocStreamClient(options: GmocStreamClientOptions): GmocSt
       );
     }
 
-    // Touch all desired tiles in LRU allocator so visible tiles never get evicted
+    // An unchanged plan may still be loading or contain omitted dry tiles.
+    // Starting it over every 80 ms would starve slow connections indefinitely.
+    const sig = `${packUrl}|t=${timestep}|${planSig}`;
+    if (sig === slotState.lastPlanSig) return;
     slotState.allocator.beginFrame();
     let allResident = true;
     for (const req of requests) {
@@ -278,8 +302,7 @@ export function createGmocStreamClient(options: GmocStreamClientOptions): GmocSt
       }
     }
 
-    const sig = `${packUrl}|t=${timestep}|${planSig}`;
-    if (sig === slotState.lastPlanSig && allResident) return;
+    if (allResident) cancelSlot(slotState);
     slotState.lastPlanSig = sig;
     if (allResident) return;
 
@@ -289,6 +312,7 @@ export function createGmocStreamClient(options: GmocStreamClientOptions): GmocSt
       generation: slotState.generation,
       slotSetId: slotState.id,
       packUrl,
+      wetTileCount: slab.wetTileCount,
       tileUrlTemplate,
       requests,
       residentKeys: Array.from(slotState.residentKeys),
@@ -302,14 +326,23 @@ export function createGmocStreamClient(options: GmocStreamClientOptions): GmocSt
         typeof globalThis.location !== "undefined"
           ? new URL(manifestUrl, globalThis.location.href).href
           : manifestUrl;
-      const res = await fetchFn(resolvedUrl);
+      manifestRequest?.abort();
+      const request = new AbortController();
+      manifestRequest = request;
+      const res = await fetchFn(resolvedUrl, { signal: request.signal });
       if (!res.ok) {
         throw new Error(`Failed to fetch GMOC manifest (${res.status}): ${resolvedUrl}`);
       }
       const text = await res.text();
       streamedBytes += text.length;
       const parsed = validateGmocManifest(JSON.parse(text));
-      if (disposed) return parsed;
+      if (disposed || request.signal.aborted) return parsed;
+      manifestRequest = null;
+      for (const slot of slotStates) {
+        cancelSlot(slot);
+        slot.timestep = -1;
+      }
+      opening = true;
       manifest = parsed;
       manifestBaseUrl = resolvedUrl;
       lastError = null;
@@ -350,10 +383,10 @@ export function createGmocStreamClient(options: GmocStreamClientOptions): GmocSt
         ? resolveNearestDepthSlab(manifest, input.deepDepthMeters)
         : null;
       activeShallow = shallowSlab;
-      activeDeep = deepSlab;
+      activeDeep = opening ? null : deepSlab;
 
       const plan = planFrustumTiles(input.camera, {
-        maxZoom: Math.min(manifest.maxZoom, shallowSlab.maxZoom),
+        maxZoom: opening ? 0 : Math.min(manifest.maxZoom, shallowSlab.maxZoom),
         activeTimesteps: [t0],
         prefetchTimestep: null,
       });
@@ -372,9 +405,12 @@ export function createGmocStreamClient(options: GmocStreamClientOptions): GmocSt
         }));
 
       const reqsT0 = buildSpecsForT(t0);
+      const primary = slotStates[GMOC_SLOT_SHALLOW_T0]!;
+      syncSlotSet(primary, shallowSlab, t0, reqsT0, planSig);
+      // A useful surface frame takes just one directory and two roots. Deep
+      // flow, the next timestamp and regional detail follow on the next update.
+      if (opening) return plan.visibleBounds;
       const reqsT1 = buildSpecsForT(t1);
-
-      syncSlotSet(slotStates[GMOC_SLOT_SHALLOW_T0]!, shallowSlab, t0, reqsT0, planSig);
       if (t1 !== t0) {
         syncSlotSet(slotStates[GMOC_SLOT_SHALLOW_T1]!, shallowSlab, t1, reqsT1, planSig);
       } else {
@@ -417,10 +453,7 @@ export function createGmocStreamClient(options: GmocStreamClientOptions): GmocSt
       } else {
         // Cancel any lingering deep slot work when in Single Depth mode
         for (const id of [GMOC_SLOT_DEEP_T0, GMOC_SLOT_DEEP_T1] as const) {
-          if (slotStates[id]!.inFlight > 0) {
-            postWorker({ type: "cancel", slotSetId: id });
-            slotStates[id]!.inFlight = 0;
-          }
+          cancelSlot(slotStates[id]!);
         }
       }
 
@@ -455,9 +488,14 @@ export function createGmocStreamClient(options: GmocStreamClientOptions): GmocSt
       };
     },
 
+    suspend(): void {
+      for (const slot of slotStates) cancelSlot(slot);
+    },
+
     dispose(): void {
       if (disposed) return;
       disposed = true;
+      manifestRequest?.abort();
       if (worker) {
         try {
           worker.postMessage({ type: "cancel" } satisfies WorkerInboundMessage);
