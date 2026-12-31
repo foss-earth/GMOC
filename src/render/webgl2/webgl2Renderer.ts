@@ -27,22 +27,24 @@ import {
   GMOC_BLIT_FRAGMENT_GLSL,
   GMOC_FULLSCREEN_VERTEX_GLSL,
 } from "./advectRow.glsl.js";
-import { GMOC_RIBBON_FRAGMENT_GLSL, GMOC_RIBBON_VERTEX_GLSL } from "./ribbonRender.glsl.js";
+import { buildGmocRibbonVertexGlsl, GMOC_RIBBON_FRAGMENT_GLSL } from "./ribbonRender.glsl.js";
 
 const ADVECT_SHADER = "gmocAdvectGL2";
 const BLIT_SHADER = "gmocBlitGL2";
-const RIBBON_SHADER = "gmocRibbonGL2";
 
-let gl2ShadersRegistered = false;
-function registerGl2Shaders(): void {
-  if (gl2ShadersRegistered) return;
-  gl2ShadersRegistered = true;
-  ShaderStore.ShadersStore[`${ADVECT_SHADER}VertexShader`] = GMOC_FULLSCREEN_VERTEX_GLSL;
-  ShaderStore.ShadersStore[`${ADVECT_SHADER}FragmentShader`] = GMOC_ADVECT_FRAGMENT_GLSL;
-  ShaderStore.ShadersStore[`${BLIT_SHADER}VertexShader`] = GMOC_FULLSCREEN_VERTEX_GLSL;
-  ShaderStore.ShadersStore[`${BLIT_SHADER}FragmentShader`] = GMOC_BLIT_FRAGMENT_GLSL;
-  ShaderStore.ShadersStore[`${RIBBON_SHADER}VertexShader`] = GMOC_RIBBON_VERTEX_GLSL;
-  ShaderStore.ShadersStore[`${RIBBON_SHADER}FragmentShader`] = GMOC_RIBBON_FRAGMENT_GLSL;
+let gl2BaseRegistered = false;
+function registerGl2Shaders(paniniVertexGlsl?: string): string {
+  if (!gl2BaseRegistered) {
+    gl2BaseRegistered = true;
+    ShaderStore.ShadersStore[`${ADVECT_SHADER}VertexShader`] = GMOC_FULLSCREEN_VERTEX_GLSL;
+    ShaderStore.ShadersStore[`${ADVECT_SHADER}FragmentShader`] = GMOC_ADVECT_FRAGMENT_GLSL;
+    ShaderStore.ShadersStore[`${BLIT_SHADER}VertexShader`] = GMOC_FULLSCREEN_VERTEX_GLSL;
+    ShaderStore.ShadersStore[`${BLIT_SHADER}FragmentShader`] = GMOC_BLIT_FRAGMENT_GLSL;
+  }
+  const ribbonShader = paniniVertexGlsl ? "gmocRibbonGL2Panini" : "gmocRibbonGL2";
+  ShaderStore.ShadersStore[`${ribbonShader}VertexShader`] = buildGmocRibbonVertexGlsl(paniniVertexGlsl);
+  ShaderStore.ShadersStore[`${ribbonShader}FragmentShader`] = GMOC_RIBBON_FRAGMENT_GLSL;
+  return ribbonShader;
 }
 
 type WebGl2EngineInternal = AbstractEngine & {
@@ -86,8 +88,9 @@ export function createWebGl2GmocRenderer(options: {
   readonly trailVertices: number;
   readonly parent: TransformNode | null;
   readonly layerMask: number;
+  readonly paniniVertexGlsl?: string;
 }): GmocBackendRenderer {
-  registerGl2Shaders();
+  const ribbonShader = registerGl2Shaders(options.paniniVertexGlsl);
 
   const { scene, atlas, particleCount, trailVertices, parent, layerMask } = options;
   const engine = scene.getEngine() as WebGl2EngineInternal;
@@ -168,11 +171,13 @@ export function createWebGl2GmocRenderer(options: {
   const material = new ShaderMaterial(
     "gmoc-ribbon-gl2-mat",
     scene,
-    { vertex: RIBBON_SHADER, fragment: RIBBON_SHADER },
+    { vertex: ribbonShader, fragment: ribbonShader },
     {
       attributes: ["position"],
       uniforms: [
         "viewProjRTE",
+        "fossPaniniShape",
+        "fossPaniniPlane",
         "camEcefHi",
         "camEcefLo",
         "ribbonGeom",
@@ -208,6 +213,8 @@ export function createWebGl2GmocRenderer(options: {
   const styleVec = new Vector4();
   const layoutVec = new Vector4();
   const paletteVec = new Vector4();
+  const paniniShapeVec = new Vector4();
+  const paniniPlaneVec = new Vector4();
 
   let headIdx = 0;
   let frameCounter = 1;
@@ -323,7 +330,12 @@ export function createWebGl2GmocRenderer(options: {
       layoutVec.set(rowWidth, numBands, frame.dualDepth ? 1 : 0, frameCounter);
       paletteVec.set(frame.colorModeIndex, frame.opacity, frame.trailLengthScale, frame.dualDepth ? 1 : 0);
 
+      paniniShapeVec.set(frame.paniniShape[0], frame.paniniShape[1], frame.paniniShape[2], frame.paniniShape[3]);
+      paniniPlaneVec.set(frame.paniniPlane[0], frame.paniniPlane[1], frame.paniniPlane[2], frame.paniniPlane[3]);
+
       material.setMatrix("viewProjRTE", frame.viewProjRTE as Matrix);
+      material.setVector4("fossPaniniShape", paniniShapeVec);
+      material.setVector4("fossPaniniPlane", paniniPlaneVec);
       material.setVector3("camEcefHi", camHiVec);
       material.setVector3("camEcefLo", camLoVec);
       material.setVector4("ribbonGeom", geomVec);

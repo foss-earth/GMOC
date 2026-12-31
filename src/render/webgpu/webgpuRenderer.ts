@@ -23,18 +23,20 @@ import type { Scene } from "@babylonjs/core/scene.js";
 import type { GmocAtlasGpuResources } from "../atlasResources.js";
 import type { GmocBackendRenderer, GmocRenderFrameParams } from "../backendContract.js";
 import { GMOC_PARTICLE_COMPUTE_WGSL } from "./particleCompute.wgsl.js";
-import { GMOC_RIBBON_FRAGMENT_WGSL, GMOC_RIBBON_VERTEX_WGSL } from "./ribbonRender.wgsl.js";
+import { buildGmocRibbonVertexWgsl, GMOC_RIBBON_FRAGMENT_WGSL } from "./ribbonRender.wgsl.js";
 
-const RIBBON_SHADER_NAME = "gmocRibbonWGSL";
 const COMPUTE_SHADER_NAME = "gmocParticleCompute";
 
-let shadersRegistered = false;
-function registerShaders(): void {
-  if (shadersRegistered) return;
-  shadersRegistered = true;
-  ShaderStore.ShadersStoreWGSL[`${COMPUTE_SHADER_NAME}ComputeShader`] = GMOC_PARTICLE_COMPUTE_WGSL;
-  ShaderStore.ShadersStoreWGSL[`${RIBBON_SHADER_NAME}VertexShader`] = GMOC_RIBBON_VERTEX_WGSL;
-  ShaderStore.ShadersStoreWGSL[`${RIBBON_SHADER_NAME}FragmentShader`] = GMOC_RIBBON_FRAGMENT_WGSL;
+let computeRegistered = false;
+function registerShaders(paniniVertexWgsl?: string): string {
+  if (!computeRegistered) {
+    computeRegistered = true;
+    ShaderStore.ShadersStoreWGSL[`${COMPUTE_SHADER_NAME}ComputeShader`] = GMOC_PARTICLE_COMPUTE_WGSL;
+  }
+  const ribbonName = paniniVertexWgsl ? "gmocRibbonWGSLPanini" : "gmocRibbonWGSL";
+  ShaderStore.ShadersStoreWGSL[`${ribbonName}VertexShader`] = buildGmocRibbonVertexWgsl(paniniVertexWgsl);
+  ShaderStore.ShadersStoreWGSL[`${ribbonName}FragmentShader`] = GMOC_RIBBON_FRAGMENT_WGSL;
+  return ribbonName;
 }
 
 /** Build the unit trail-strip template mesh (`2 * K` vertices, `6 * (K - 1)` indices) drawn with `forcedInstanceCount`. */
@@ -82,8 +84,9 @@ export function createWebGpuGmocRenderer(options: {
   readonly trailVertices: number;
   readonly parent: TransformNode | null;
   readonly layerMask: number;
+  readonly paniniVertexWgsl?: string;
 }): GmocBackendRenderer {
-  registerShaders();
+  const ribbonShaderName = registerShaders(options.paniniVertexWgsl);
 
   const { scene, atlas, particleCount, trailVertices, parent, layerMask } = options;
   const engine = scene.getEngine() as WebGPUEngine;
@@ -186,11 +189,11 @@ export function createWebGpuGmocRenderer(options: {
   const material = new ShaderMaterial(
     "gmoc-ribbon-wgsl-mat",
     scene,
-    { vertex: RIBBON_SHADER_NAME, fragment: RIBBON_SHADER_NAME },
+    { vertex: ribbonShaderName, fragment: ribbonShaderName },
     {
       shaderLanguage: ShaderLanguage.WGSL,
       attributes: ["position"],
-      uniforms: ["viewProjRTE", "camEcefHi", "camEcefLo", "ribbonGeom", "ribbonStyle", "paletteParams"],
+      uniforms: ["viewProjRTE", "fossPaniniShape", "fossPaniniPlane", "camEcefHi", "camEcefLo", "ribbonGeom", "ribbonStyle", "paletteParams"],
       storageBuffers: ["trailRing", "particleMeta"],
       needAlphaBlending: true,
       needAlphaTesting: false,
@@ -218,6 +221,8 @@ export function createWebGpuGmocRenderer(options: {
   const geomVec = new Vector4();
   const styleVec = new Vector4();
   const paletteVec = new Vector4();
+  const paniniShapeVec = new Vector4();
+  const paniniPlaneVec = new Vector4();
 
   let headIdx = 0;
   let frameSeed = 1;
@@ -304,7 +309,12 @@ export function createWebGpuGmocRenderer(options: {
       );
       paletteVec.set(frame.colorModeIndex, frame.opacity, frame.trailLengthScale, frame.dualDepth ? 1 : 0);
 
+      paniniShapeVec.set(frame.paniniShape[0], frame.paniniShape[1], frame.paniniShape[2], frame.paniniShape[3]);
+      paniniPlaneVec.set(frame.paniniPlane[0], frame.paniniPlane[1], frame.paniniPlane[2], frame.paniniPlane[3]);
+
       material.setMatrix("viewProjRTE", frame.viewProjRTE as Matrix);
+      material.setVector4("fossPaniniShape", paniniShapeVec);
+      material.setVector4("fossPaniniPlane", paniniPlaneVec);
       material.setVector3("camEcefHi", camHiVec);
       material.setVector3("camEcefLo", camLoVec);
       material.setVector4("ribbonGeom", geomVec);

@@ -8,7 +8,10 @@
  * - Signed-distance soft-edge AA + NASA Perpetual Ocean 2 / AMOC / Temp / Salinity / Speed palettes
  */
 
-export const GMOC_RIBBON_VERTEX_WGSL = /* wgsl */ `
+import { IDENTITY_PANINI_VERTEX_WGSL } from "../backendContract.js";
+
+export function buildGmocRibbonVertexWgsl(paniniVertexWgsl: string = IDENTITY_PANINI_VERTEX_WGSL): string {
+  return /* wgsl */ `
 attribute position : vec3<f32>;
 
 varying vSide : f32;
@@ -20,6 +23,8 @@ varying vSalNorm : f32;
 varying vAlive : f32;
 
 uniform viewProjRTE : mat4x4<f32>;
+uniform fossPaniniShape : vec4<f32>;
+uniform fossPaniniPlane : vec4<f32>;
 uniform camEcefHi : vec3<f32>;
 uniform camEcefLo : vec3<f32>;
 // x: trailLen (K), y: headIdx, z: shallowAltOffsetM, w: deepAltOffsetM
@@ -32,6 +37,8 @@ var<storage, read> particleMeta : array<vec4<f32>>;
 
 const WGS84_A : f32 = 6378137.0;
 const WGS84_E2 : f32 = 0.00669437999;
+
+${paniniVertexWgsl}
 
 fn geodeticToEcefRel(lonRad : f32, latRad : f32, altM : f32) -> vec3<f32> {
   let sinLat = sin(latRad);
@@ -99,9 +106,9 @@ fn main(input : VertexInputs) -> FragmentInputs {
   let pPrev = geodeticToEcefRel(prev.x, prev.y, altM);
   let pNext = geodeticToEcefRel(next.x, next.y, altM);
 
-  let clipCur = uniforms.viewProjRTE * vec4<f32>(pCur, 1.0);
-  let clipPrev = uniforms.viewProjRTE * vec4<f32>(pPrev, 1.0);
-  let clipNext = uniforms.viewProjRTE * vec4<f32>(pNext, 1.0);
+  let clipCur = fossPanini(uniforms.viewProjRTE * vec4<f32>(pCur, 1.0), uniforms.fossPaniniShape, uniforms.fossPaniniPlane);
+  let clipPrev = fossPanini(uniforms.viewProjRTE * vec4<f32>(pPrev, 1.0), uniforms.fossPaniniShape, uniforms.fossPaniniPlane);
+  let clipNext = fossPanini(uniforms.viewProjRTE * vec4<f32>(pNext, 1.0), uniforms.fossPaniniShape, uniforms.fossPaniniPlane);
 
   if (clipCur.w <= 0.001) {
     vertexOutputs.position = vec4<f32>(2.0, 2.0, 2.0, 1.0);
@@ -165,6 +172,9 @@ fn main(input : VertexInputs) -> FragmentInputs {
   vertexOutputs.vAlive = lifeFade;
 }
 `;
+}
+
+export const GMOC_RIBBON_VERTEX_WGSL = buildGmocRibbonVertexWgsl();
 
 export const GMOC_RIBBON_FRAGMENT_WGSL = /* wgsl */ `
 varying vSide : f32;

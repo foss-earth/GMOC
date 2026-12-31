@@ -16,20 +16,22 @@ import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData.js";
 import type { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 import type { GmocAtlasGpuResources } from "./atlasResources.js";
+import { IDENTITY_PANINI_VERTEX_GLSL, IDENTITY_PANINI_VERTEX_WGSL } from "./backendContract.js";
 
-const OVERLAY_SHADER_GL = "gmocScalarOverlayGL";
-const OVERLAY_SHADER_WGSL = "gmocScalarOverlayWGSL";
-
-const VERTEX_GLSL = /* glsl */ `
+function buildOverlayVertexGlsl(paniniVertexGlsl: string = IDENTITY_PANINI_VERTEX_GLSL): string {
+  return /* glsl */ `
 precision highp float;
 attribute vec3 position;
 varying vec2 vLonLat;
 uniform mat4 viewProjRTE;
+uniform vec4 fossPaniniShape;
+uniform vec4 fossPaniniPlane;
 uniform vec3 camEcefHi;
 uniform vec3 camEcefLo;
 uniform float altOffsetM;
 const float WGS84_A = 6378137.0;
 const float WGS84_E2 = 0.00669437999;
+${paniniVertexGlsl}
 void main(void) {
   float lon = position.x;
   float lat = position.y;
@@ -38,9 +40,10 @@ void main(void) {
   float cosLat = cos(lat);
   float n = WGS84_A / sqrt(max(0.5, 1.0 - WGS84_E2 * sinLat * sinLat));
   vec3 ecef = vec3((n + altOffsetM) * cosLat * cos(lon), (n + altOffsetM) * cosLat * sin(lon), (n * (1.0 - WGS84_E2) + altOffsetM) * sinLat);
-  gl_Position = viewProjRTE * vec4((ecef - camEcefHi) - camEcefLo, 1.0);
+  gl_Position = fossPanini(viewProjRTE * vec4((ecef - camEcefHi) - camEcefLo, 1.0), fossPaniniShape, fossPaniniPlane);
 }
 `;
+}
 
 const FRAGMENT_GLSL = /* glsl */ `
 precision highp float;
@@ -109,15 +112,19 @@ void main(void) {
 }
 `;
 
-const VERTEX_WGSL = /* wgsl */ `
+function buildOverlayVertexWgsl(paniniVertexWgsl: string = IDENTITY_PANINI_VERTEX_WGSL): string {
+  return /* wgsl */ `
 attribute position : vec3<f32>;
 varying vLonLat : vec2<f32>;
 uniform viewProjRTE : mat4x4<f32>;
+uniform fossPaniniShape : vec4<f32>;
+uniform fossPaniniPlane : vec4<f32>;
 uniform camEcefHi : vec3<f32>;
 uniform camEcefLo : vec3<f32>;
 uniform altOffsetM : f32;
 const WGS84_A : f32 = 6378137.0;
 const WGS84_E2 : f32 = 0.00669437999;
+${paniniVertexWgsl}
 
 @vertex
 fn main(input : VertexInputs) -> FragmentInputs {
@@ -132,9 +139,14 @@ fn main(input : VertexInputs) -> FragmentInputs {
     (n + uniforms.altOffsetM) * cosLat * sin(lon),
     (n * (1.0 - WGS84_E2) + uniforms.altOffsetM) * sinLat,
   );
-  vertexOutputs.position = uniforms.viewProjRTE * vec4<f32>((ecef - uniforms.camEcefHi) - uniforms.camEcefLo, 1.0);
+  vertexOutputs.position = fossPanini(
+    uniforms.viewProjRTE * vec4<f32>((ecef - uniforms.camEcefHi) - uniforms.camEcefLo, 1.0),
+    uniforms.fossPaniniShape,
+    uniforms.fossPaniniPlane,
+  );
 }
 `;
+}
 
 const FRAGMENT_WGSL = /* wgsl */ `
 varying vLonLat : vec2<f32>;
@@ -193,20 +205,25 @@ fn main(input : FragmentInputs) -> FragmentOutputs {
 }
 `;
 
-let overlayRegistered = false;
-function registerOverlayShaders(): void {
-  if (overlayRegistered) return;
-  overlayRegistered = true;
-  ShaderStore.ShadersStore[`${OVERLAY_SHADER_GL}VertexShader`] = VERTEX_GLSL;
-  ShaderStore.ShadersStore[`${OVERLAY_SHADER_GL}FragmentShader`] = FRAGMENT_GLSL;
-  ShaderStore.ShadersStoreWGSL[`${OVERLAY_SHADER_WGSL}VertexShader`] = VERTEX_WGSL;
-  ShaderStore.ShadersStoreWGSL[`${OVERLAY_SHADER_WGSL}FragmentShader`] = FRAGMENT_WGSL;
+function registerOverlayShaders(isWebGPU: boolean, paniniVertexGlsl?: string, paniniVertexWgsl?: string): string {
+  if (isWebGPU) {
+    const name = paniniVertexWgsl ? "gmocScalarOverlayWGSLPanini" : "gmocScalarOverlayWGSL";
+    ShaderStore.ShadersStoreWGSL[`${name}VertexShader`] = buildOverlayVertexWgsl(paniniVertexWgsl);
+    ShaderStore.ShadersStoreWGSL[`${name}FragmentShader`] = FRAGMENT_WGSL;
+    return name;
+  }
+  const name = paniniVertexGlsl ? "gmocScalarOverlayGLPanini" : "gmocScalarOverlayGL";
+  ShaderStore.ShadersStore[`${name}VertexShader`] = buildOverlayVertexGlsl(paniniVertexGlsl);
+  ShaderStore.ShadersStore[`${name}FragmentShader`] = FRAGMENT_GLSL;
+  return name;
 }
 
 export interface GmocScalarOverlay {
   setVisible(visible: boolean): void;
   update(params: {
     viewProjRTE: Matrix;
+    paniniShape: readonly [number, number, number, number];
+    paniniPlane: readonly [number, number, number, number];
     camEcefHi: readonly [number, number, number];
     camEcefLo: readonly [number, number, number];
     altOffsetM: number;
@@ -222,10 +239,12 @@ export function createGmocScalarOverlay(options: {
   readonly atlas: GmocAtlasGpuResources;
   readonly parent: TransformNode | null;
   readonly layerMask: number;
+  readonly paniniVertexGlsl?: string;
+  readonly paniniVertexWgsl?: string;
 }): GmocScalarOverlay {
-  registerOverlayShaders();
-  const { scene, atlas, parent, layerMask } = options;
+  const { scene, atlas, parent, layerMask, paniniVertexGlsl, paniniVertexWgsl } = options;
   const isWebGPU = scene.getEngine().isWebGPU;
+  const shaderName = registerOverlayShaders(isWebGPU, paniniVertexGlsl, paniniVertexWgsl);
 
   // Subdivided lon/lat grid shell (256 x 128, sagitta <= 480 m) storing (lonRad, latRad, 0) in position
   const cols = 256;
@@ -264,7 +283,6 @@ export function createGmocScalarOverlay(options: {
   mesh.isVisible = false;
   mesh.setEnabled(false);
 
-  const shaderName = isWebGPU ? OVERLAY_SHADER_WGSL : OVERLAY_SHADER_GL;
   const material = new ShaderMaterial(
     "gmoc-scalar-overlay-mat",
     scene,
@@ -272,7 +290,7 @@ export function createGmocScalarOverlay(options: {
     {
       shaderLanguage: isWebGPU ? ShaderLanguage.WGSL : ShaderLanguage.GLSL,
       attributes: ["position"],
-      uniforms: ["viewProjRTE", "camEcefHi", "camEcefLo", "altOffsetM", "uOverlay"],
+      uniforms: ["viewProjRTE", "fossPaniniShape", "fossPaniniPlane", "camEcefHi", "camEcefLo", "altOffsetM", "uOverlay"],
       samplers: ["atlasS0", "pageTableS0", "atlasS1", "pageTableS1"],
       needAlphaBlending: true,
       needAlphaTesting: false,
@@ -291,6 +309,8 @@ export function createGmocScalarOverlay(options: {
   const hiVec = new Vector3();
   const loVec = new Vector3();
   const overlayVec = new Vector4();
+  const paniniShapeVec = new Vector4();
+  const paniniPlaneVec = new Vector4();
   let disposed = false;
 
   return {
@@ -305,8 +325,12 @@ export function createGmocScalarOverlay(options: {
       hiVec.set(params.camEcefHi[0], params.camEcefHi[1], params.camEcefHi[2]);
       loVec.set(params.camEcefLo[0], params.camEcefLo[1], params.camEcefLo[2]);
       overlayVec.set(params.colorModeIndex, params.timeFrac, 1 / atlas.slotsPerSide, params.opacity ?? 0.24);
+      paniniShapeVec.set(params.paniniShape[0], params.paniniShape[1], params.paniniShape[2], params.paniniShape[3]);
+      paniniPlaneVec.set(params.paniniPlane[0], params.paniniPlane[1], params.paniniPlane[2], params.paniniPlane[3]);
 
       material.setMatrix("viewProjRTE", params.viewProjRTE);
+      material.setVector4("fossPaniniShape", paniniShapeVec);
+      material.setVector4("fossPaniniPlane", paniniPlaneVec);
       material.setVector3("camEcefHi", hiVec);
       material.setVector3("camEcefLo", loVec);
       material.setFloat("altOffsetM", params.altOffsetM);

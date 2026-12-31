@@ -3,7 +3,10 @@
  * texture (`trailRingTex`) via `texelFetch` (with exact `gl_InstanceID`).
  */
 
-export const GMOC_RIBBON_VERTEX_GLSL = /* glsl */ `
+import { IDENTITY_PANINI_VERTEX_GLSL } from "../backendContract.js";
+
+export function buildGmocRibbonVertexGlsl(paniniVertexGlsl: string = IDENTITY_PANINI_VERTEX_GLSL): string {
+  return /* glsl */ `
 precision highp float;
 precision highp sampler2D;
 
@@ -19,6 +22,8 @@ varying float vAlive;
 
 uniform sampler2D trailRingTex;
 uniform mat4 viewProjRTE;
+uniform vec4 fossPaniniShape;
+uniform vec4 fossPaniniPlane;
 uniform vec3 camEcefHi;
 uniform vec3 camEcefLo;
 // x: trailLen (K), y: headIdx, z: shallowAltOffsetM, w: deepAltOffsetM
@@ -30,6 +35,8 @@ uniform vec4 ringLayout;
 
 const float WGS84_A = 6378137.0;
 const float WGS84_E2 = 0.00669437999;
+
+${paniniVertexGlsl}
 
 float hash11(float p) {
   vec3 p3 = fract(vec3(p) * 0.1031);
@@ -146,9 +153,9 @@ void main(void) {
   vec3 pPrev = geodeticToEcefRel(prev.x, prev.y, altM);
   vec3 pNext = geodeticToEcefRel(next.x, next.y, altM);
 
-  vec4 clipCur = viewProjRTE * vec4(pCur, 1.0);
-  vec4 clipPrev = viewProjRTE * vec4(pPrev, 1.0);
-  vec4 clipNext = viewProjRTE * vec4(pNext, 1.0);
+  vec4 clipCur = fossPanini(viewProjRTE * vec4(pCur, 1.0), fossPaniniShape, fossPaniniPlane);
+  vec4 clipPrev = fossPanini(viewProjRTE * vec4(pPrev, 1.0), fossPaniniShape, fossPaniniPlane);
+  vec4 clipNext = fossPanini(viewProjRTE * vec4(pNext, 1.0), fossPaniniShape, fossPaniniPlane);
 
   if (clipCur.w <= 0.001) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
@@ -195,6 +202,9 @@ void main(void) {
   vAlive = lifeFade;
 }
 `;
+}
+
+export const GMOC_RIBBON_VERTEX_GLSL = buildGmocRibbonVertexGlsl();
 
 export const GMOC_RIBBON_FRAGMENT_GLSL = /* glsl */ `
 precision highp float;

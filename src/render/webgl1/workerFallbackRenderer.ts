@@ -8,7 +8,7 @@ import { VertexBuffer } from "@babylonjs/core/Buffers/buffer.js";
 import { Constants } from "@babylonjs/core/Engines/constants.js";
 import { ShaderStore } from "@babylonjs/core/Engines/shaderStore.js";
 import { ShaderMaterial } from "@babylonjs/core/Materials/shaderMaterial.js";
-import type { Matrix } from "@babylonjs/core/Maths/math.vector.js";
+import { Vector4, type Matrix } from "@babylonjs/core/Maths/math.vector.js";
 import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData.js";
 import type { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
@@ -16,23 +16,31 @@ import type { Scene } from "@babylonjs/core/scene.js";
 import { GMOC_TILE_SIZE, tilesXForZoom, tilesYForZoom, wrapLonRad } from "../../format/morton.js";
 import { sampleTileBilinear, type QuantizationParams } from "../../format/quantize.js";
 import type { GmocSlotSetId, GmocStreamClient } from "../../stream/streamClient.js";
-import type { GmocBackendRenderer, GmocRenderFrameParams } from "../backendContract.js";
+import {
+  IDENTITY_PANINI_VERTEX_GLSL,
+  type GmocBackendRenderer,
+  type GmocRenderFrameParams,
+} from "../backendContract.js";
 
-const GL1_SHADER = "gmocRibbonGL1";
 const WGS84_A = 6_378_137.0;
 const WGS84_E2 = 0.0066943799901413165;
 
-const GL1_VERTEX = /* glsl */ `
+function buildGl1Vertex(paniniVertexGlsl: string = IDENTITY_PANINI_VERTEX_GLSL): string {
+  return /* glsl */ `
 precision highp float;
 attribute vec3 position;
 attribute vec4 color;
 varying vec4 vColor;
 uniform mat4 viewProjRTE;
+uniform vec4 fossPaniniShape;
+uniform vec4 fossPaniniPlane;
+${paniniVertexGlsl}
 void main(void) {
   vColor = color;
-  gl_Position = viewProjRTE * vec4(position, 1.0);
+  gl_Position = fossPanini(viewProjRTE * vec4(position, 1.0), fossPaniniShape, fossPaniniPlane);
 }
 `;
+}
 
 const GL1_FRAGMENT = /* glsl */ `
 precision highp float;
@@ -43,12 +51,11 @@ void main(void) {
 }
 `;
 
-let gl1Registered = false;
-function registerGl1Shaders(): void {
-  if (gl1Registered) return;
-  gl1Registered = true;
-  ShaderStore.ShadersStore[`${GL1_SHADER}VertexShader`] = GL1_VERTEX;
-  ShaderStore.ShadersStore[`${GL1_SHADER}FragmentShader`] = GL1_FRAGMENT;
+function registerGl1Shaders(paniniVertexGlsl?: string): string {
+  const shaderName = paniniVertexGlsl ? "gmocRibbonGL1Panini" : "gmocRibbonGL1";
+  ShaderStore.ShadersStore[`${shaderName}VertexShader`] = buildGl1Vertex(paniniVertexGlsl);
+  ShaderStore.ShadersStore[`${shaderName}FragmentShader`] = GL1_FRAGMENT;
+  return shaderName;
 }
 
 function sampleCpuSlot(
@@ -112,8 +119,9 @@ export function createWebGl1FallbackGmocRenderer(options: {
   readonly trailVertices: number;
   readonly parent: TransformNode | null;
   readonly layerMask: number;
+  readonly paniniVertexGlsl?: string;
 }): GmocBackendRenderer {
-  registerGl1Shaders();
+  const shaderName = registerGl1Shaders(options.paniniVertexGlsl);
   const { scene, stream, parent, layerMask } = options;
   const particleCount = Math.min(3072, options.particleCount);
   const K = Math.min(8, options.trailVertices);
@@ -154,10 +162,10 @@ export function createWebGl1FallbackGmocRenderer(options: {
   const material = new ShaderMaterial(
     "gmoc-ribbon-gl1-mat",
     scene,
-    { vertex: GL1_SHADER, fragment: GL1_SHADER },
+    { vertex: shaderName, fragment: shaderName },
     {
       attributes: ["position", "color"],
-      uniforms: ["viewProjRTE"],
+      uniforms: ["viewProjRTE", "fossPaniniShape", "fossPaniniPlane"],
       needAlphaBlending: true,
       needAlphaTesting: false,
     },
@@ -174,6 +182,8 @@ export function createWebGl1FallbackGmocRenderer(options: {
   const ringSpd = new Float32Array(particleCount * K).fill(-1);
   const ringAge = new Float32Array(particleCount);
   const ringMaxAge = new Float32Array(particleCount);
+  const paniniShapeVec = new Vector4();
+  const paniniPlaneVec = new Vector4();
   let headIdx = 0;
   let rngState = 0x12345678;
   let needsReset = true;
@@ -360,7 +370,11 @@ export function createWebGl1FallbackGmocRenderer(options: {
 
       mesh.updateVerticesData(VertexBuffer.PositionKind, positions);
       mesh.updateVerticesData(VertexBuffer.ColorKind, colors);
+      paniniShapeVec.set(frame.paniniShape[0], frame.paniniShape[1], frame.paniniShape[2], frame.paniniShape[3]);
+      paniniPlaneVec.set(frame.paniniPlane[0], frame.paniniPlane[1], frame.paniniPlane[2], frame.paniniPlane[3]);
       material.setMatrix("viewProjRTE", frame.viewProjRTE as Matrix);
+      material.setVector4("fossPaniniShape", paniniShapeVec);
+      material.setVector4("fossPaniniPlane", paniniPlaneVec);
     },
 
     dispose(): void {

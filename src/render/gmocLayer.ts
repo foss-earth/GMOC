@@ -27,7 +27,12 @@ import {
 } from "../stream/streamClient.js";
 import type { FrustumCameraSnapshot, VisibleGeoBounds } from "../stream/frustumPlanner.js";
 import { createGmocAtlasResources, type GmocAtlasGpuResources } from "./atlasResources.js";
-import type { GmocBackendRenderer } from "./backendContract.js";
+import {
+  IDENTITY_PANINI_PLANE,
+  IDENTITY_PANINI_SHAPE,
+  type GmocBackendRenderer,
+  type GmocPaniniPort,
+} from "./backendContract.js";
 import { createGmocScalarOverlay, type GmocScalarOverlay } from "./scalarOverlay.js";
 import { createWebGpuGmocRenderer } from "./webgpu/webgpuRenderer.js";
 import { createWebGl2GmocRenderer } from "./webgl2/webgl2Renderer.js";
@@ -56,6 +61,7 @@ export interface GmocLayerOptions {
   readonly initialState?: Partial<GmocState>;
   readonly mobile?: boolean;
   readonly profiler?: GmocProfilerPort | null;
+  readonly panini?: GmocPaniniPort | null;
   readonly requestRender: () => void;
   readonly onContinuousChange?: (continuous: boolean) => void;
   readonly onManifestLoaded?: (manifest: GmocManifest) => void;
@@ -141,6 +147,7 @@ export function createGmocLayer(options: GmocLayerOptions): GmocLayerHandle {
   const isMobile = options.mobile ?? detectMobile();
   const backend = detectBackend(scene);
   const profiler = options.profiler ?? null;
+  const paniniPort = options.panini ?? null;
 
   let state: GmocState = {
     ...defaultGmocState(),
@@ -233,7 +240,14 @@ export function createGmocLayer(options: GmocLayerOptions): GmocLayerHandle {
         options.onError?.(message);
       },
     });
-    scalarOverlay = createGmocScalarOverlay({ scene, atlas, parent, layerMask });
+    scalarOverlay = createGmocScalarOverlay({
+      scene,
+      atlas,
+      parent,
+      layerMask,
+      paniniVertexGlsl: paniniPort?.vertexGlsl,
+      paniniVertexWgsl: paniniPort?.vertexWgsl,
+    });
     rebuildBackendRenderer();
   }
 
@@ -250,6 +264,7 @@ export function createGmocLayer(options: GmocLayerOptions): GmocLayerHandle {
         trailVertices: budget.trailVertices,
         parent,
         layerMask,
+        paniniVertexWgsl: paniniPort?.vertexWgsl,
       });
     } else if (backend === "webgl2") {
       renderer = createWebGl2GmocRenderer({
@@ -259,6 +274,7 @@ export function createGmocLayer(options: GmocLayerOptions): GmocLayerHandle {
         trailVertices: budget.trailVertices,
         parent,
         layerMask,
+        paniniVertexGlsl: paniniPort?.vertexGlsl,
       });
     } else {
       renderer = createWebGl1FallbackGmocRenderer({
@@ -268,6 +284,7 @@ export function createGmocLayer(options: GmocLayerOptions): GmocLayerHandle {
         trailVertices: budget.trailVertices,
         parent,
         layerMask,
+        paniniVertexGlsl: paniniPort?.vertexGlsl,
       });
     }
     renderer.setVisible(state.enabled);
@@ -511,6 +528,7 @@ export function createGmocLayer(options: GmocLayerOptions): GmocLayerHandle {
       }
 
       // 2. GPU advection + ribbon uniform update
+      const panini = paniniPort?.getUniforms(scene) ?? { shape: IDENTITY_PANINI_SHAPE, plane: IDENTITY_PANINI_PLANE };
       const tAdvectStart = profiler?.clock() ?? 0;
       renderer.stepAndUpdate({
         advect: advectThisFrame,
@@ -522,6 +540,8 @@ export function createGmocLayer(options: GmocLayerOptions): GmocLayerHandle {
         deepVMax,
         visibleBounds: lastVisibleBounds,
         viewProjRTE,
+        paniniShape: panini.shape,
+        paniniPlane: panini.plane,
         camEcefHi: camData.camEcefHi,
         camEcefLo: camData.camEcefLo,
         shallowAltOffsetM,
@@ -542,6 +562,8 @@ export function createGmocLayer(options: GmocLayerOptions): GmocLayerHandle {
         if (state.scalarOverlay) {
           scalarOverlay.update({
             viewProjRTE,
+            paniniShape: panini.shape,
+            paniniPlane: panini.plane,
             camEcefHi: camData.camEcefHi,
             camEcefLo: camData.camEcefLo,
             altOffsetM: Math.max(600, deepAltOffsetM * 0.72),

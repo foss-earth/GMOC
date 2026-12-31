@@ -17,4 +17,4 @@ export {
   type GmocScalarOverlay,
 } from "./scalarOverlay.js";
 
-export type { GmocBackendRenderer, GmocRenderFrameParams } from "./backendContract.js";
+export type { GmocBackendRenderer, GmocPaniniPort, GmocRenderFrameParams } from "./backendContract.js";
